@@ -3,6 +3,9 @@
 //! A [`DrawList`] describes a frame with backend-independent [`DrawCommand`]s.
 //! A [`Renderer`] turns it into an [`RgbaImage`]. [`CpuRenderer`] is always
 //! available and is the reference every other backend is compared against.
+//! With the `gpu` cargo feature (on by default), `GpuRenderer` renders the same
+//! list offscreen with Vello on wgpu; [`tolerance`] states how far the two may
+//! differ.
 //!
 //! Conventions, shared by every backend:
 //!
@@ -29,16 +32,21 @@
 mod cpu;
 mod diff;
 mod draw;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod png;
 mod renderer;
 mod scene;
 pub mod text;
+pub mod tolerance;
 
 pub use cpu::CpuRenderer;
 pub use diff::{DiffError, DiffStats, image_diff};
 pub use draw::{
     ClipShape, Color, DrawCommand, DrawList, Font, Glyph, GlyphRun, ImageData, ImageDataError, Rect,
 };
+#[cfg(feature = "gpu")]
+pub use gpu::{GpuAdapterInfo, GpuRenderer};
 pub use png::{PngError, encode_png, write_png};
 pub use renderer::{BackendInfo, BackendKind, MAX_DIMENSION, RenderError, Renderer, RgbaImage};
 pub use scene::{ProbeRegions, ProbeScene, SceneError, probe_draw_list, probe_scene};

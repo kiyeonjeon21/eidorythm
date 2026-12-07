@@ -5,12 +5,12 @@
 
 use std::sync::Arc;
 
-use kurbo::Affine;
-use peniko::{ImageAlphaType, ImageQuality, ImageSampler};
+use peniko::ImageAlphaType;
 use vello_cpu::{Image, ImageSource, PixelMetadata, Pixmap, RenderContext, Resources};
 
 use crate::draw::{
-    ClipShape, DrawCommand, DrawList, GlyphRun, ImageData, Rect, ellipse_path, rounded_rect_path,
+    ClipShape, DrawCommand, DrawList, GlyphRun, ImageData, Rect, ellipse_path,
+    image_paint_transform, image_sampler, rounded_rect_path,
 };
 use crate::renderer::{BackendInfo, BackendKind, RenderError, Renderer, RgbaImage, validate};
 
@@ -149,16 +149,10 @@ fn draw_image(ctx: &mut RenderContext, image: &ImageData, dst: Rect) -> Result<(
     );
     let paint = Image {
         image: ImageSource::Pixmap(Arc::new(pixmap)),
-        sampler: ImageSampler::new().with_quality(ImageQuality::Medium),
+        sampler: image_sampler(),
     };
-    // Map image pixel space onto the destination rectangle.
-    let transform = Affine::translate((dst.x, dst.y))
-        * Affine::scale_non_uniform(
-            dst.width / f64::from(image.width()),
-            dst.height / f64::from(image.height()),
-        );
     ctx.set_paint(paint);
-    ctx.set_paint_transform(transform);
+    ctx.set_paint_transform(image_paint_transform(image, dst));
     ctx.fill_rect(&dst.to_kurbo());
     ctx.reset_paint_transform();
     Ok(())

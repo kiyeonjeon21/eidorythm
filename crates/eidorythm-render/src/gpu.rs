@@ -1,0 +1,378 @@
+//! The GPU backend: Vello on wgpu, rendering offscreen with texture readback.
+//!
+//! Only compiled with the `gpu` cargo feature. It never creates a window or a
+//! surface: the adapter is requested without a compatible surface, Vello draws
+//! into an offscreen texture, and the texture is copied into a buffer the CPU
+//! reads back.
+
+use std::fmt;
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+
+use kurbo::Affine;
+use peniko::{Blob, Fill, ImageAlphaType, ImageBrush, ImageFormat};
+use vello::{AaConfig, AaSupport, RenderParams, RendererOptions, Scene};
+
+use crate::draw::{
+    ClipShape, DrawCommand, DrawList, GlyphRun, ImageData, Rect, ellipse_path,
+    image_paint_transform, image_sampler, rounded_rect_path,
+};
+use crate::renderer::{
+    BackendInfo, BackendKind, MAX_DIMENSION, RenderError, Renderer, RgbaImage, validate,
+};
+
+/// The GPU adapter a [`GpuRenderer`] runs on, as reported by wgpu.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GpuAdapterInfo {
+    /// The adapter name, such as `"Apple M5"`.
+    pub name: String,
+    /// The graphics API wgpu drives it through, such as `"Metal"` or
+    /// `"Vulkan"`.
+    pub backend: String,
+    /// The kind of device, such as `"IntegratedGpu"` or `"DiscreteGpu"`.
+    pub device_type: String,
+}
+
+/// Renders draw lists on a GPU with Vello, offscreen.
+pub struct GpuRenderer {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    renderer: vello::Renderer,
+    adapter_info: GpuAdapterInfo,
+    /// Device errors wgpu reports outside any call's return value, collected
+    /// here instead of wgpu's default handler, which panics.
+    errors: Arc<Mutex<Vec<String>>>,
+}
+
+impl fmt::Debug for GpuRenderer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GpuRenderer")
+            .field("adapter_info", &self.adapter_info)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GpuRenderer {
+    /// The identity this backend reports.
+    pub const BACKEND: BackendInfo = BackendInfo {
+        name: "vello",
+        kind: BackendKind::Gpu,
+    };
+
+    /// Acquires a GPU adapter and device and prepares Vello's pipelines.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::NoAdapter`] when no adapter exists or the adapter
+    /// cannot open a device, and [`RenderError::Backend`] when Vello cannot
+    /// build its pipelines on the device.
+    pub fn new() -> Result<Self, RenderError> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            // Offscreen only: no surface, so no window.
+            compatible_surface: None,
+            ..Default::default()
+        }))
+        .map_err(|err| RenderError::NoAdapter(err.to_string()))?;
+        let info = adapter.get_info();
+        let adapter_info = GpuAdapterInfo {
+            name: info.name.clone(),
+            backend: format!("{:?}", info.backend),
+            device_type: format!("{:?}", info.device_type),
+        };
+
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("eidorythm"),
+            required_features: wgpu::Features::empty(),
+            required_limits: adapter.limits(),
+            ..Default::default()
+        }))
+        .map_err(|err| {
+            RenderError::NoAdapter(format!(
+                "adapter {} could not open a device: {err}",
+                adapter_info.name
+            ))
+        })?;
+
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&errors);
+        device.on_uncaptured_error(Arc::new(move |err: wgpu::Error| {
+            sink.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(err.to_string());
+        }));
+
+        let renderer = vello::Renderer::new(
+            &device,
+            RendererOptions {
+                use_cpu: false,
+                antialiasing_support: AaSupport::area_only(),
+                num_init_threads: NonZeroUsize::new(1),
+                pipeline_cache: None,
+            },
+        )
+        .map_err(|err| RenderError::Backend(format!("Vello could not start: {err}")))?;
+
+        let mut gpu = Self {
+            device,
+            queue,
+            renderer,
+            adapter_info,
+            errors,
+        };
+        gpu.take_errors()?;
+        Ok(gpu)
+    }
+
+    /// The adapter this renderer runs on.
+    #[must_use]
+    pub fn adapter_info(&self) -> &GpuAdapterInfo {
+        &self.adapter_info
+    }
+
+    /// Fails with the device errors collected since the last call, if any.
+    fn take_errors(&mut self) -> Result<(), RenderError> {
+        let errors =
+            std::mem::take(&mut *self.errors.lock().unwrap_or_else(PoisonError::into_inner));
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(RenderError::Backend(format!(
+                "GPU device error: {}",
+                errors.join("; ")
+            )))
+        }
+    }
+
+    /// Copies a rendered texture into a buffer and reads it back as tightly
+    /// packed RGBA8 rows.
+    fn read_back(
+        &self,
+        texture: &wgpu::Texture,
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>, RenderError> {
+        let row_bytes = width
+            .checked_mul(4)
+            .ok_or(RenderError::InvalidSize { width, height })?;
+        // Buffer copies need rows aligned to 256 bytes.
+        let padded_row_bytes = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("eidorythm readback"),
+            size: u64::from(padded_row_bytes) * u64::from(height),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("eidorythm readback"),
+            });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_row_bytes),
+                    rows_per_image: None,
+                },
+            },
+            texture.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+
+        let slice = buffer.slice(..);
+        let (sender, receiver) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            // The receiver only goes away if this function already failed.
+            let _ = sender.send(result);
+        });
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|err| RenderError::Backend(format!("waiting for the GPU failed: {err}")))?;
+        receiver
+            .recv()
+            .map_err(|_| RenderError::Backend("the readback buffer was never mapped".to_owned()))?
+            .map_err(|err| RenderError::Backend(format!("mapping the readback failed: {err}")))?;
+
+        let mapped = slice
+            .get_mapped_range()
+            .map_err(|err| RenderError::Backend(format!("reading the readback failed: {err}")))?;
+        // Strip the row padding. Both lengths are at most 4 * MAX_DIMENSION.
+        let (row_bytes, padded_row_bytes) = (row_bytes as usize, padded_row_bytes as usize);
+        let mut pixels = Vec::with_capacity(mapped.len());
+        for row in mapped.chunks_exact(padded_row_bytes) {
+            pixels.extend_from_slice(&row[..row_bytes]);
+        }
+        drop(mapped);
+        buffer.unmap();
+        Ok(pixels)
+    }
+}
+
+impl Renderer for GpuRenderer {
+    fn backend(&self) -> BackendInfo {
+        Self::BACKEND
+    }
+
+    fn render(
+        &mut self,
+        list: &DrawList,
+        width: u32,
+        height: u32,
+    ) -> Result<RgbaImage, RenderError> {
+        validate(list, width, height)?;
+        let scene = build_scene(list, width, height)?;
+
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("eidorythm target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.renderer
+            .render_to_texture(
+                &self.device,
+                &self.queue,
+                &scene,
+                &view,
+                &RenderParams {
+                    // Transparent, like the CPU backend's canvas; the draw list
+                    // paints its own background.
+                    base_color: peniko::Color::TRANSPARENT,
+                    width,
+                    height,
+                    antialiasing_method: AaConfig::Area,
+                },
+            )
+            .map_err(|err| RenderError::Backend(format!("Vello failed to render: {err}")))?;
+        let pixels = self.read_back(&texture, width, height);
+        // Device errors explain a failed readback better than the readback's
+        // own error, so report them first.
+        self.take_errors()?;
+
+        // Vello's final stage divides color by alpha before storing it, so the
+        // texture already holds straight-alpha sRGB values, the same encoding
+        // the CPU backend returns.
+        Ok(RgbaImage {
+            width,
+            height,
+            pixels: pixels?,
+        })
+    }
+}
+
+/// Translates a validated draw list into a Vello scene, through the same
+/// geometry and paint conversions the CPU backend uses.
+fn build_scene(list: &DrawList, width: u32, height: u32) -> Result<Scene, RenderError> {
+    let mut scene = Scene::new();
+    let canvas = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
+    for command in list.commands() {
+        match command {
+            DrawCommand::Background(color) => {
+                fill(&mut scene, color.to_peniko(), &canvas.to_kurbo());
+            }
+            DrawCommand::FillRect { rect, color } => {
+                if !rect.is_empty() {
+                    fill(&mut scene, color.to_peniko(), &rect.to_kurbo());
+                }
+            }
+            DrawCommand::FillRoundedRect {
+                rect,
+                radius,
+                color,
+            } => {
+                if !rect.is_empty() {
+                    fill(
+                        &mut scene,
+                        color.to_peniko(),
+                        &rounded_rect_path(*rect, *radius),
+                    );
+                }
+            }
+            DrawCommand::FillEllipse { rect, color } => {
+                if !rect.is_empty() {
+                    fill(&mut scene, color.to_peniko(), &ellipse_path(*rect));
+                }
+            }
+            DrawCommand::PushClip(shape) => push_clip(&mut scene, *shape),
+            DrawCommand::PopClip => scene.pop_layer(),
+            DrawCommand::GlyphRun(run) => fill_glyphs(&mut scene, run),
+            DrawCommand::Image { image, dst } => draw_image(&mut scene, image, *dst)?,
+        }
+    }
+    Ok(scene)
+}
+
+fn fill(scene: &mut Scene, color: peniko::Color, shape: &impl kurbo::Shape) {
+    scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, shape);
+}
+
+fn push_clip(scene: &mut Scene, shape: ClipShape) {
+    // An isolated clip layer, matching the CPU backend.
+    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &shape.to_path());
+}
+
+fn fill_glyphs(scene: &mut Scene, run: &GlyphRun) {
+    scene
+        .draw_glyphs(run.font.font_data())
+        .font_size(run.font_size)
+        // Unhinted, matching the CPU backend.
+        .hint(false)
+        .normalized_coords(&run.normalized_coords)
+        .brush(run.color.to_peniko())
+        .draw(
+            Fill::NonZero,
+            run.glyphs.iter().map(|g| vello::Glyph {
+                id: g.id,
+                x: g.x,
+                y: g.y,
+            }),
+        );
+}
+
+fn draw_image(scene: &mut Scene, image: &ImageData, dst: Rect) -> Result<(), RenderError> {
+    if dst.is_empty() {
+        return Ok(());
+    }
+    // Vello packs images into one atlas texture of at most this size per side.
+    if image.width() > MAX_DIMENSION || image.height() > MAX_DIMENSION {
+        return Err(RenderError::Backend(format!(
+            "image of {}x{} exceeds the GPU backend limit of {MAX_DIMENSION} pixels per side",
+            image.width(),
+            image.height(),
+        )));
+    }
+    let brush = ImageBrush {
+        image: peniko::ImageData {
+            data: Blob::new(Arc::new(image.shared_pixels())),
+            format: ImageFormat::Rgba8,
+            alpha_type: ImageAlphaType::Alpha,
+            width: image.width(),
+            height: image.height(),
+        },
+        sampler: image_sampler(),
+    };
+    scene.fill(
+        Fill::NonZero,
+        Affine::IDENTITY,
+        &brush,
+        Some(image_paint_transform(image, dst)),
+        &dst.to_kurbo(),
+    );
+    Ok(())
+}

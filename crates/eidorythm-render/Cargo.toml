@@ -10,7 +10,7 @@ rust-version.workspace = true
 [features]
 default = ["gpu"]
 # Vello on wgpu, rendering offscreen with texture readback.
-gpu = ["dep:vello", "dep:wgpu"]
+gpu = ["dep:vello", "dep:wgpu", "dep:pollster"]
 
 [dependencies]
 kurbo = { workspace = true }
@@ -20,6 +20,10 @@ png = { workspace = true }
 vello_cpu = { workspace = true }
 vello = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

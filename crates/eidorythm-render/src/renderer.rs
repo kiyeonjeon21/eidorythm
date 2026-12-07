@@ -70,6 +70,10 @@ pub enum RenderError {
     InvalidDrawList(String),
     /// The backend failed while rendering.
     Backend(String),
+    /// No usable GPU adapter exists: none was found, or the one found could
+    /// not open a device. Only the GPU backend reports this; callers fall back
+    /// to the CPU backend.
+    NoAdapter(String),
 }
 
 impl fmt::Display for RenderError {
@@ -81,6 +85,7 @@ impl fmt::Display for RenderError {
             ),
             Self::InvalidDrawList(reason) => write!(f, "invalid draw list: {reason}"),
             Self::Backend(reason) => write!(f, "render backend failed: {reason}"),
+            Self::NoAdapter(reason) => write!(f, "no usable GPU adapter: {reason}"),
         }
     }
 }

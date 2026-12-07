@@ -1,6 +1,6 @@
 # ADR 0001: Rendering stack
 
-- Status: Accepted (tolerance and probe sections are completed together with the GPU backend)
+- Status: Accepted
 - Date: 2026-12-08
 
 ## Context
@@ -31,7 +31,8 @@ Licenses are the SPDX expressions published on crates.io for exactly that versio
 | `kurbo` | 0.13.1 | Apache-2.0 OR MIT | 1.85 | Geometry and paths |
 | `png` | 0.18.1 | MIT OR Apache-2.0 | 1.73 | PNG encoding |
 | `proptest` | 1.12.0 | MIT OR Apache-2.0 | 1.88 | Property tests (dev-dependency of `eidorythm-time`) |
-| `serde_json` | (added with the probe) | (added with the probe) | | Probe JSON output |
+| `pollster` | 1.0.3 | MIT OR Apache-2.0 | 1.69 | Blocks on wgpu futures in the GPU backend (feature `gpu`) |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | 1.71 | Probe JSON output (dev-dependency of `eidorythm-render`) |
 
 The versions are declared once, in `[workspace.dependencies]` of the root `Cargo.toml`.
 
@@ -64,7 +65,7 @@ The duplicates that `cargo tree -d` does report are:
 
 ### Feature gating
 
-`eidorythm-render` has a `gpu` feature, enabled by default, which is the only thing that enables the optional `vello` and `wgpu` dependencies.
+`eidorythm-render` has a `gpu` feature, enabled by default, which is the only thing that enables the optional `vello`, `wgpu` and `pollster` dependencies.
 `cargo tree -p eidorythm-render --no-default-features -e normal` contains no `wgpu` and no `vello` crate; only `vello_cpu` and its `vello_common` remain.
 Neither backend creates a window or a surface, and no window-creating crate such as `winit` is in the graph.
 
@@ -112,16 +113,111 @@ Font source:
 - Source-over is the only blend mode.
 - The probe scene has an opaque background, so the conversion from premultiplied to straight alpha cannot cause differences between backends.
 
+### GPU backend
+
+`GpuRenderer` requests a wgpu adapter with no compatible surface, opens a device, and starts a `vello::Renderer` with area antialiasing only.
+It never creates a window, a surface or an event loop.
+When no adapter exists, or the adapter cannot open a device, `GpuRenderer::new` returns `RenderError::NoAdapter` instead of panicking.
+wgpu's default handler for uncaptured device errors panics, so the backend installs its own, collects those errors and returns them as `RenderError::Backend`.
+
+A render translates the draw list into a `vello::Scene` through the same conversions the CPU backend uses: fills for shapes, a clip layer per `PushClip`, `draw_glyphs` with the shared font handle, size and normalized coordinates, and an image brush with the same paint transform and sampler.
+Vello draws into an `Rgba8Unorm` texture with `STORAGE_BINDING`, `COPY_SRC` and `TEXTURE_BINDING` usages, on a transparent base color, like the CPU canvas.
+The texture is copied into a buffer with rows padded to 256 bytes, the buffer is mapped and the padding is stripped.
+Vello's last stage divides color by alpha before storing it, so the bytes read back are already straight-alpha sRGB, the encoding the CPU backend returns.
+`adapter_info()` reports the adapter name, graphics API and device type straight from wgpu's `AdapterInfo`.
+
 ## CPU versus GPU tolerance
 
-To be completed with the GPU backend: the measured maximum and mean channel differences, the thresholds the probe and the comparison test apply, and why the backends differ.
+The thresholds are the constants in `eidorythm_render::tolerance`, which both the probe and the `cpu_gpu_within_tolerance` test apply:
+
+| Measure | Threshold | Constant |
+| --- | --- | --- |
+| Largest difference of any channel of any pixel | 72 | `MAX_CHANNEL_DIFF_TOLERANCE` |
+| Mean difference over every channel of every pixel | 0.15 | `MEAN_CHANNEL_DIFF_TOLERANCE` |
+
+An image pair is within tolerance when both measures are at or below their thresholds.
+
+### Measurements
+
+Measured with the probe on an Apple M5 (Metal, integrated GPU) on 2026-12-08:
+
+| Size | Max channel diff | Mean channel diff |
+| --- | --- | --- |
+| 800x600 | 55 | 0.0459 |
+| 320x240 | 50 | 0.0720 |
+| 640x480 | 43 | 0.0431 |
+| 1024x768 | 55 | 0.0422 |
+| 1920x1080 | 59 | 0.0315 |
+| 100x75 | 12 | 0.0825 |
+
+Repeated runs give identical numbers.
+At 800x600, 36342 of 480000 pixels differ at all, and 34057 of those by exactly 1.
+
+### Why the backends differ
+
+- Edge antialiasing: the two rasterizers compute the coverage of pixels crossed by an outline differently.
+  Where a curve runs almost parallel to a pixel row, such as the top and bottom of the ellipses and the corners of the rounded rectangles and of the clip, coverage can differ by a fifth of a pixel.
+  These few hundred pixels per shape produce the largest differences, up to 55 on glyph and shape edges at 800x600.
+- Coverage and color quantization: `vello_cpu` runs its `u8` pipeline, which rounds coverage and premultiplied color to 8 bits at each step, while Vello on the GPU computes in 32-bit floats and rounds once.
+  This moves interior pixels of the semi-transparent overlap and the bilinearly sampled image by 1, at most 2, and accounts for most differing pixels.
+- Nothing else differs: both backends draw the same outlines, the same glyph runs, the same colors in sRGB and the same image sampling, so interiors of opaque shapes are identical.
+
+### Why these thresholds
+
+The mean is the primary signal.
+The threshold of 0.15 is about twice the largest mean measured, at 320x240.
+A real defect moves the mean far more: a missing or misplaced item of about 30x30 pixels in a clearly wrong color already pushes the mean of an 800x600 image past 0.15, and a missing line of text or a wrong fill color pushes it past 1.
+The maximum of 72 is about 30% above the 55 measured at the probe sizes and above the 59 measured at 1920x1080, and stays far below 255, so a pixel that is wrong outright, not merely antialiased differently, still fails.
 
 ## Probe command
 
-To be completed with the probe example: the exact command, its options and the JSON it prints.
+The probe is a Cargo example, not a CLI subcommand:
+
+```sh
+cargo run -p eidorythm-render --example probe -- --out-dir <dir> --width 800 --height 600
+```
+
+Options:
+
+- `--out-dir <dir>`: where `cpu.png` and `gpu.png` are written; created if missing; defaults to `target/probe`.
+- `--width <px>` and `--height <px>`: canvas size, 1 to 8192 each; default 800 by 600.
+- `--force-no-gpu`: skip the GPU backend as if no adapter existed.
+
+It renders `probe_draw_list` on the CPU backend and writes `cpu.png`, then renders it on the GPU backend and writes `gpu.png`.
+It prints exactly one JSON document on stdout; every other message goes to stderr.
+The schema is fixed:
+
+```text
+{
+  "width": u32,
+  "height": u32,
+  "cpu": {"backend": "vello_cpu", "path": "<dir>/cpu.png"},
+  "gpu": {"available": true, "backend": "vello", "path": "<dir>/gpu.png",
+          "adapter": {"name": str, "backend": "Metal", "device_type": str}}
+      or {"available": false, "reason": str},
+  "diff": null
+      or {"max_channel_diff": 0-255, "mean_channel_diff": float,
+          "tolerance": {"max_channel_diff": int, "mean_channel_diff": float},
+          "within_tolerance": bool}
+}
+```
+
+`gpu.adapter.backend` is the graphics API wgpu reports, `Metal` on macOS.
+
+### Fallback
+
+Without a usable GPU the probe still renders and writes `cpu.png`, writes no `gpu.png` and removes one left by an earlier run, reports `"available": false` with a reason, sets `diff` to null, prints a line starting with `GPU unavailable:` on stderr and exits 0.
+The reason contains `feature` when the example was built without the `gpu` feature (`--no-default-features`), `forced` with `--force-no-gpu`, and `adapter` when no adapter exists or it cannot open a device.
+
+### Exit codes
+
+- 0: success, including the CPU-only fallback.
+- 1: a render, comparison or file write failed, or the images differ by more than the tolerance; in the last case the JSON is still printed with `within_tolerance` false.
+- 2: bad arguments.
 
 ## Consequences
 
 - Upgrading any crate in the table means re-running `cargo tree -d` and keeping `wgpu`, `peniko`, `kurbo` and the font handle on one version each.
 - Moving to `parley` 0.14 requires a toolchain of Rust 1.96 or newer, and removes the duplicate `skrifa`.
 - A build without the `gpu` feature carries no GPU dependency and still renders every draw command on the CPU.
+- The tolerance was measured on one machine; other GPUs or a change to either rasterizer may need it re-measured with the probe, and the constants and this record change together.

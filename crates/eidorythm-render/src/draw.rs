@@ -301,6 +301,16 @@ impl ImageData {
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }
+
+    /// The pixel buffer as a shared handle, for backends that keep it without
+    /// copying.
+    #[cfg_attr(
+        not(feature = "gpu"),
+        expect(dead_code, reason = "only the GPU backend shares the buffer")
+    )]
+    pub(crate) fn shared_pixels(&self) -> Arc<[u8]> {
+        Arc::clone(&self.pixels)
+    }
 }
 
 /// One drawing operation.
@@ -434,6 +444,20 @@ pub(crate) fn rounded_rect_path(rect: Rect, radius: f64) -> kurbo::BezPath {
 pub(crate) fn ellipse_path(rect: Rect) -> kurbo::BezPath {
     use kurbo::Shape as _;
     kurbo::Ellipse::from_rect(rect.to_kurbo()).to_path(PATH_TOLERANCE)
+}
+
+/// The paint transform that maps image pixel space onto `dst`.
+pub(crate) fn image_paint_transform(image: &ImageData, dst: Rect) -> kurbo::Affine {
+    kurbo::Affine::translate((dst.x, dst.y))
+        * kurbo::Affine::scale_non_uniform(
+            dst.width / f64::from(image.width()),
+            dst.height / f64::from(image.height()),
+        )
+}
+
+/// How every backend samples images: bilinearly, clamped at the edges.
+pub(crate) fn image_sampler() -> peniko::ImageSampler {
+    peniko::ImageSampler::new().with_quality(peniko::ImageQuality::Medium)
 }
 
 impl ClipShape {
