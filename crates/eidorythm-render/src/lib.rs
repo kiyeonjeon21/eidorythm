@@ -48,7 +48,10 @@ pub use draw::{
 #[cfg(feature = "gpu")]
 pub use gpu::{GpuAdapterInfo, GpuRenderer};
 pub use png::{PngError, encode_png, write_png};
-pub use renderer::{BackendInfo, BackendKind, MAX_DIMENSION, RenderError, Renderer, RgbaImage};
+pub use renderer::{
+    BackendInfo, BackendKind, MAX_DIMENSION, MAX_PIXELS, RenderError, Renderer, RgbaImage,
+    is_valid_size,
+};
 pub use scene::{ProbeRegions, ProbeScene, SceneError, probe_draw_list, probe_scene};
 
 /// Constants describing the probe scene.

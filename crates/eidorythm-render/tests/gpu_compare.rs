@@ -9,8 +9,8 @@ use eidorythm_render::tolerance::{
     MAX_CHANNEL_DIFF_TOLERANCE, MEAN_CHANNEL_DIFF_TOLERANCE, within_tolerance,
 };
 use eidorythm_render::{
-    BackendKind, Color, CpuRenderer, DrawCommand, DrawList, GpuRenderer, RenderError, Renderer,
-    image_diff, probe_draw_list,
+    BackendKind, Color, CpuRenderer, DrawCommand, DrawList, GpuRenderer, MAX_DIMENSION, MAX_PIXELS,
+    RenderError, Renderer, image_diff, is_valid_size, probe_draw_list,
 };
 
 /// One test creates the device and runs every GPU check on it, so parallel
@@ -37,7 +37,9 @@ fn cpu_gpu_within_tolerance() {
     assert!(!info.device_type.is_empty(), "{info:?}");
 
     let mut cpu = CpuRenderer::new();
-    for (width, height) in [(800, 600), (320, 240)] {
+    // The largest canvas the size limits accept must complete on the GPU and
+    // match the CPU too, not only the usual sizes.
+    for (width, height) in [(800, 600), (320, 240), (4096, 4096)] {
         let list = probe_draw_list(width, height).unwrap();
         let expected = cpu.render(&list, width, height).unwrap();
         let actual = gpu.render(&list, width, height).unwrap();
@@ -75,12 +77,22 @@ fn cpu_gpu_within_tolerance() {
     let empty = gpu.render(&DrawList::new(), 3, 2).unwrap();
     assert_eq!(empty.pixels, vec![0; 3 * 2 * 4]);
 
-    // Bad sizes are rejected before touching the GPU.
-    assert_eq!(
-        gpu.render(&DrawList::new(), 0, 10),
-        Err(RenderError::InvalidSize {
-            width: 0,
-            height: 10
-        })
-    );
+    // Bad sizes are rejected before touching the GPU. Canvases with too many
+    // pixels in total would otherwise hang the GPU, so they must never be
+    // submitted.
+    for (width, height) in [
+        (0, 10),
+        (MAX_DIMENSION + 1, 1),
+        (4096, 4097),
+        (6144, 6144),
+        (MAX_DIMENSION, MAX_DIMENSION),
+    ] {
+        assert!(!is_valid_size(width, height));
+        assert_eq!(
+            gpu.render(&DrawList::new(), width, height),
+            Err(RenderError::InvalidSize { width, height }),
+            "{width}x{height}"
+        );
+    }
+    assert!(u64::from(MAX_DIMENSION) * u64::from(MAX_DIMENSION) > MAX_PIXELS);
 }

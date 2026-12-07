@@ -6,9 +6,29 @@ use crate::draw::{ClipShape, DrawCommand, DrawList};
 
 /// The largest width or height, in pixels, any renderer accepts.
 ///
-/// Both the CPU and the GPU backend handle this size, so a draw list that
+/// A canvas must also stay within [`MAX_PIXELS`] in total. Both the CPU and
+/// the GPU backend handle every size within both limits, so a draw list that
 /// renders on one renders on the other.
 pub const MAX_DIMENSION: u32 = 8192;
+
+/// The largest total pixel count (`width * height`) any renderer accepts,
+/// 4096 x 4096.
+///
+/// The GPU backend needs this bound: Vello lays out a fixed-size command
+/// buffer with one slot per 16 x 16 tile, and a larger canvas leaves no room
+/// for, or overruns, those slots, which makes the GPU submission never
+/// complete. At this limit about half of that buffer stays free.
+pub const MAX_PIXELS: u64 = 4096 * 4096;
+
+/// Whether `width` x `height` is a canvas size every renderer accepts.
+#[must_use]
+pub fn is_valid_size(width: u32, height: u32) -> bool {
+    width >= 1
+        && height >= 1
+        && width <= MAX_DIMENSION
+        && height <= MAX_DIMENSION
+        && u64::from(width) * u64::from(height) <= MAX_PIXELS
+}
 
 /// A rendered image: straight-alpha sRGB RGBA8 pixels in row-major order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +78,8 @@ pub struct BackendInfo {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RenderError {
-    /// The requested output size is zero or larger than [`MAX_DIMENSION`].
+    /// The requested output size is zero, has a side larger than
+    /// [`MAX_DIMENSION`] or more than [`MAX_PIXELS`] pixels.
     InvalidSize {
         /// Requested width.
         width: u32,
@@ -81,7 +102,7 @@ impl fmt::Display for RenderError {
         match self {
             Self::InvalidSize { width, height } => write!(
                 f,
-                "invalid render size {width}x{height}: each side must be between 1 and {MAX_DIMENSION} pixels"
+                "invalid render size {width}x{height}: each side must be between 1 and {MAX_DIMENSION} pixels, with at most {MAX_PIXELS} pixels in total"
             ),
             Self::InvalidDrawList(reason) => write!(f, "invalid draw list: {reason}"),
             Self::Backend(reason) => write!(f, "render backend failed: {reason}"),
@@ -115,7 +136,7 @@ pub trait Renderer {
 /// Checks the preconditions every backend shares: the canvas size and that
 /// clips are balanced.
 pub(crate) fn validate(list: &DrawList, width: u32, height: u32) -> Result<(), RenderError> {
-    if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+    if !is_valid_size(width, height) {
         return Err(RenderError::InvalidSize { width, height });
     }
     let mut depth: usize = 0;
@@ -182,6 +203,17 @@ mod tests {
         ));
         assert!(matches!(
             validate(&empty, MAX_DIMENSION + 1, 10),
+            Err(RenderError::InvalidSize { .. })
+        ));
+        // Every side within MAX_DIMENSION, but too many pixels in total.
+        assert!(validate(&empty, 4096, 4096).is_ok());
+        assert!(validate(&empty, MAX_DIMENSION, 2048).is_ok());
+        assert!(matches!(
+            validate(&empty, 4096, 4097),
+            Err(RenderError::InvalidSize { .. })
+        ));
+        assert!(matches!(
+            validate(&empty, MAX_DIMENSION, MAX_DIMENSION),
             Err(RenderError::InvalidSize { .. })
         ));
 

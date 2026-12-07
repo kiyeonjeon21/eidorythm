@@ -8,6 +8,7 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use kurbo::Affine;
 use peniko::{Blob, Fill, ImageAlphaType, ImageBrush, ImageFormat};
@@ -18,7 +19,36 @@ use crate::draw::{
     image_paint_transform, image_sampler, rounded_rect_path,
 };
 use crate::renderer::{
-    BackendInfo, BackendKind, MAX_DIMENSION, RenderError, Renderer, RgbaImage, validate,
+    BackendInfo, BackendKind, MAX_DIMENSION, MAX_PIXELS, RenderError, Renderer, RgbaImage, validate,
+};
+
+/// How long a render may keep the GPU busy before it fails.
+const GPU_WAIT_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Side of the square tiles Vello's coarse stage works on, in pixels
+/// (`TILE_WIDTH` and `TILE_HEIGHT` in `vello_shaders` 0.12.1).
+const VELLO_TILE_SIZE: u64 = 16;
+/// Words of Vello's per-tile command list reserved for every tile at the
+/// start of the buffer (`PTCL_INITIAL_ALLOC` in `vello_shaders` 0.12.1).
+const VELLO_PTCL_INITIAL_WORDS: u64 = 64;
+/// Size of Vello's per-tile command list buffer, in words (`ptcl` in
+/// `vello_encoding` 0.12.1 `BufferSizes::new`). It is fixed, not derived from
+/// the canvas.
+const VELLO_PTCL_WORDS: u64 = 1 << 23;
+
+// A canvas whose tiles' initial slots overrun the command list buffer makes
+// Vello read garbage commands, and the GPU submission never completes; a
+// canvas whose slots fill it leaves no room for tiles that need more commands,
+// and Vello silently skips the render. Check that the slots of the largest
+// canvas the size limits accept leave at least a quarter of the buffer free
+// (in fact about half). Partial tiles at the right and bottom edges count as
+// whole tiles: (w + 15) * (h + 15) <= MAX_PIXELS + 15 * (w + h) + 225.
+const _: () = {
+    let max_side_sum = 2 * MAX_DIMENSION as u64;
+    let max_padded_area =
+        MAX_PIXELS + (VELLO_TILE_SIZE - 1) * max_side_sum + (VELLO_TILE_SIZE - 1).pow(2);
+    let max_tiles = max_padded_area / (VELLO_TILE_SIZE * VELLO_TILE_SIZE);
+    assert!(max_tiles * VELLO_PTCL_INITIAL_WORDS <= VELLO_PTCL_WORDS / 4 * 3);
 };
 
 /// The GPU adapter a [`GpuRenderer`] runs on, as reported by wgpu.
@@ -159,9 +189,16 @@ impl GpuRenderer {
             .ok_or(RenderError::InvalidSize { width, height })?;
         // Buffer copies need rows aligned to 256 bytes.
         let padded_row_bytes = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let size = u64::from(padded_row_bytes) * u64::from(height);
+        let max_buffer_size = self.device.limits().max_buffer_size;
+        if size > max_buffer_size {
+            return Err(RenderError::Backend(format!(
+                "a {width}x{height} readback needs {size} bytes, more than the adapter's buffer limit of {max_buffer_size}"
+            )));
+        }
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("eidorythm readback"),
-            size: u64::from(padded_row_bytes) * u64::from(height),
+            size,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -182,7 +219,7 @@ impl GpuRenderer {
             },
             texture.size(),
         );
-        self.queue.submit([encoder.finish()]);
+        let submission = self.queue.submit([encoder.finish()]);
 
         let slice = buffer.slice(..);
         let (sender, receiver) = mpsc::channel();
@@ -190,11 +227,23 @@ impl GpuRenderer {
             // The receiver only goes away if this function already failed.
             let _ = sender.send(result);
         });
+        // Bounded, so a submission that never completes fails this call
+        // instead of blocking it forever.
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|err| RenderError::Backend(format!("waiting for the GPU failed: {err}")))?;
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(GPU_WAIT_TIMEOUT),
+            })
+            .map_err(|err| match err {
+                wgpu::PollError::Timeout => RenderError::Backend(format!(
+                    "the GPU did not finish within {} s",
+                    GPU_WAIT_TIMEOUT.as_secs()
+                )),
+                err => RenderError::Backend(format!("waiting for the GPU failed: {err}")),
+            })?;
+        // The wait ran the map callback, so its result is already there.
         receiver
-            .recv()
+            .try_recv()
             .map_err(|_| RenderError::Backend("the readback buffer was never mapped".to_owned()))?
             .map_err(|err| RenderError::Backend(format!("mapping the readback failed: {err}")))?;
 
@@ -225,6 +274,14 @@ impl Renderer for GpuRenderer {
         height: u32,
     ) -> Result<RgbaImage, RenderError> {
         validate(list, width, height)?;
+        // The size limits are within what wgpu guarantees by default, but an
+        // adapter may report less; refuse rather than submit invalid work.
+        let max_side = self.device.limits().max_texture_dimension_2d;
+        if width > max_side || height > max_side {
+            return Err(RenderError::Backend(format!(
+                "{width}x{height} exceeds the adapter's texture limit of {max_side} pixels per side"
+            )));
+        }
         let scene = build_scene(list, width, height)?;
 
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -260,6 +317,9 @@ impl Renderer for GpuRenderer {
                 },
             )
             .map_err(|err| RenderError::Backend(format!("Vello failed to render: {err}")))?;
+        // A device error here means Vello's work was invalid; report it
+        // instead of waiting on the readback.
+        self.take_errors()?;
         let pixels = self.read_back(&texture, width, height);
         // Device errors explain a failed readback better than the readback's
         // own error, so report them first.

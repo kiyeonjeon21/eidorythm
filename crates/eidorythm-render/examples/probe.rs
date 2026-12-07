@@ -7,8 +7,8 @@
 //!
 //! - `--out-dir <dir>`: where `cpu.png` and `gpu.png` go; created if missing.
 //!   Defaults to `target/probe`, relative to the current directory.
-//! - `--width <px>`, `--height <px>`: canvas size, 1 to 8192 each. Defaults to
-//!   800 and 600.
+//! - `--width <px>`, `--height <px>`: canvas size, 1 to 8192 each and at most
+//!   16777216 pixels (4096 x 4096) in total. Defaults to 800 and 600.
 //! - `--force-no-gpu`: skip the GPU backend as if no adapter existed.
 //!
 //! No window is ever opened. Stdout carries exactly one JSON document; every
@@ -47,8 +47,8 @@ use eidorythm_render::tolerance::{
     MAX_CHANNEL_DIFF_TOLERANCE, MEAN_CHANNEL_DIFF_TOLERANCE, within_tolerance,
 };
 use eidorythm_render::{
-    CpuRenderer, DrawList, MAX_DIMENSION, Renderer, RgbaImage, image_diff, probe_draw_list,
-    write_png,
+    CpuRenderer, DrawList, MAX_DIMENSION, MAX_PIXELS, Renderer, RgbaImage, image_diff,
+    is_valid_size, probe_draw_list, write_png,
 };
 use serde_json::{Value, json};
 
@@ -126,6 +126,12 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, St
             "-h" | "--help" => return Ok(None),
             other => return Err(format!("unknown argument `{other}`")),
         }
+    }
+    if !is_valid_size(parsed.width, parsed.height) {
+        return Err(format!(
+            "a {}x{} canvas has more than {MAX_PIXELS} pixels",
+            parsed.width, parsed.height
+        ));
     }
     Ok(Some(parsed))
 }

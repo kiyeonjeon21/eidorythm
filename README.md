@@ -29,7 +29,7 @@ cargo run -p eidorythm-render --example probe -- --out-dir <dir> --width 800 --h
 It writes `<dir>/cpu.png` and, when a GPU adapter is available, `<dir>/gpu.png`, and prints one JSON report on stdout with the adapter, the backends used and the channel differences between the two images.
 
 - `--out-dir <dir>`: output directory, created if missing; defaults to `target/probe`.
-- `--width <px>` and `--height <px>`: image size, 1 to 8192 each; default 800 by 600.
+- `--width <px>` and `--height <px>`: image size, 1 to 8192 each and at most 16777216 pixels (4096 by 4096) in total; default 800 by 600.
 - `--force-no-gpu`: render on the CPU only, as if no GPU were available.
 
 Without a GPU, or when built with `--no-default-features`, the probe still writes `cpu.png`, says on stderr that the GPU is unavailable, and exits 0.

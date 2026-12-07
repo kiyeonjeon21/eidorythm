@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::draw::{ClipShape, Color, DrawCommand, DrawList, ImageData, ImageDataError, Rect};
-use crate::renderer::MAX_DIMENSION;
+use crate::renderer::{MAX_DIMENSION, MAX_PIXELS, is_valid_size};
 use crate::text::{TextError, TextShaper};
 
 /// Width of the design canvas the scene is laid out on.
@@ -44,7 +44,8 @@ const DESIGN_FONT_SIZE: f64 = 48.0;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SceneError {
-    /// The canvas size is zero or larger than [`MAX_DIMENSION`].
+    /// The canvas size is zero, has a side larger than [`MAX_DIMENSION`] or
+    /// more than [`MAX_PIXELS`] pixels.
     InvalidSize {
         /// Requested width.
         width: u32,
@@ -62,7 +63,7 @@ impl fmt::Display for SceneError {
         match self {
             Self::InvalidSize { width, height } => write!(
                 f,
-                "invalid scene size {width}x{height}: each side must be between 1 and {MAX_DIMENSION} pixels"
+                "invalid scene size {width}x{height}: each side must be between 1 and {MAX_DIMENSION} pixels, with at most {MAX_PIXELS} pixels in total"
             ),
             Self::Text(err) => write!(f, "could not shape the scene text: {err}"),
             Self::Image(err) => write!(f, "could not build the scene image: {err}"),
@@ -176,7 +177,7 @@ impl Fit {
 /// Returns [`SceneError::InvalidSize`] for a zero or oversized canvas, and
 /// [`SceneError::Text`] if the bundled font cannot shape the text.
 pub fn probe_scene(width: u32, height: u32) -> Result<ProbeScene, SceneError> {
-    if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+    if !is_valid_size(width, height) {
         return Err(SceneError::InvalidSize { width, height });
     }
     let fit = Fit::new(width, height);
@@ -333,5 +334,6 @@ mod tests {
             })
         );
         assert!(probe_draw_list(MAX_DIMENSION + 1, 600).is_err());
+        assert!(probe_draw_list(MAX_DIMENSION, MAX_DIMENSION).is_err());
     }
 }

@@ -126,6 +126,17 @@ The texture is copied into a buffer with rows padded to 256 bytes, the buffer is
 Vello's last stage divides color by alpha before storing it, so the bytes read back are already straight-alpha sRGB, the encoding the CPU backend returns.
 `adapter_info()` reports the adapter name, graphics API and device type straight from wgpu's `AdapterInfo`.
 
+### Canvas size limit
+
+Every renderer accepts 1 to 8192 pixels per side (`MAX_DIMENSION`) and at most 16777216 pixels in total (`MAX_PIXELS`, 4096 by 4096).
+The total limit comes from Vello 0.12.1, which sizes its per-tile command list buffer at a fixed 2^23 words and reserves 64 words of it for every 16 by 16 pixel tile.
+Above 2^17 tiles (about 33.5 million pixels) those reserved slots run past the end of the buffer, Vello reads garbage commands, and the GPU submission never completes.
+On this machine, 6144 by 6144 and 8192 by 8192 hung that way, while 8192 by 4096, exactly 2^17 tiles, completed.
+A hung submission cannot be cancelled: the process stays blocked even after a timeout, because dropping the wgpu device waits for the GPU, and later GPU work on the machine queues behind it.
+So the limit has to stop such a canvas before it is submitted, and it applies to the CPU backend too, so a draw list that renders on one backend renders on the other.
+At 16777216 pixels the reserved slots take about half of the buffer, and the other half stays free for tiles that need more commands; a compile-time assertion in the GPU backend checks this against Vello's constants.
+The GPU backend also checks the device's texture and buffer limits before rendering, reports device errors before reading back, and gives up waiting for the GPU after 60 seconds with `RenderError::Backend`.
+
 ## CPU versus GPU tolerance
 
 The thresholds are the constants in `eidorythm_render::tolerance`, which both the probe and the `cpu_gpu_within_tolerance` test apply:
@@ -149,8 +160,11 @@ Measured with the probe on an Apple M5 (Metal, integrated GPU) on 2026-12-08:
 | 1024x768 | 55 | 0.0422 |
 | 1920x1080 | 59 | 0.0315 |
 | 100x75 | 12 | 0.0825 |
+| 4096x4096 | 71 | 0.0222 |
 
 Repeated runs give identical numbers.
+4096x4096 is the largest canvas the size limits accept, and the `cpu_gpu_within_tolerance` test compares it too.
+Its maximum of 71 leaves a margin of only 1 below the threshold; the maximum tends to grow with the canvas size, so it is the measure most likely to need revisiting.
 At 800x600, 36342 of 480000 pixels differ at all, and 34057 of those by exactly 1.
 
 ### Why the backends differ
@@ -180,7 +194,7 @@ cargo run -p eidorythm-render --example probe -- --out-dir <dir> --width 800 --h
 Options:
 
 - `--out-dir <dir>`: where `cpu.png` and `gpu.png` are written; created if missing; defaults to `target/probe`.
-- `--width <px>` and `--height <px>`: canvas size, 1 to 8192 each; default 800 by 600.
+- `--width <px>` and `--height <px>`: canvas size, 1 to 8192 each and at most 16777216 pixels (4096 by 4096) in total; default 800 by 600.
 - `--force-no-gpu`: skip the GPU backend as if no adapter existed.
 
 It renders `probe_draw_list` on the CPU backend and writes `cpu.png`, then renders it on the GPU backend and writes `gpu.png`.
