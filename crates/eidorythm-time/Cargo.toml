@@ -1,0 +1,14 @@
+[package]
+name = "eidorythm-time"
+description = "Exact rational time, frame rates, time ranges and time remapping for Eidorythm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

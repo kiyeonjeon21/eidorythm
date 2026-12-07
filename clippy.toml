@@ -1,0 +1,5 @@
+# The MSRV is taken from `rust-version` in the workspace Cargo.toml.
+# Library code denies unwrap/expect/panic; tests may use them to fail loudly.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
