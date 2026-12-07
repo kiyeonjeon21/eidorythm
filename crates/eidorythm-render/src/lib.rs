@@ -1,0 +1,52 @@
+//! Rendering for Eidorythm.
+//!
+//! A [`DrawList`] describes a frame with backend-independent [`DrawCommand`]s.
+//! A [`Renderer`] turns it into an [`RgbaImage`]. [`CpuRenderer`] is always
+//! available and is the reference every other backend is compared against.
+//!
+//! Conventions, shared by every backend:
+//!
+//! - The origin is the top-left corner and `y` grows downward.
+//! - Coordinates are in pixels.
+//! - Input colors and output pixels are 8-bit sRGB with straight alpha;
+//!   compositing happens on premultiplied values.
+//! - Source-over is the only blend mode.
+//! - Text is shaped once by Parley from the bundled Inter font ([`text`]) and
+//!   reaches every backend as identical, absolutely positioned glyph runs,
+//!   drawn without hinting.
+//!
+//! ```
+//! use eidorythm_render::{CpuRenderer, Renderer, probe_draw_list};
+//!
+//! let list = probe_draw_list(320, 240)?;
+//! let image = CpuRenderer::new().render(&list, 320, 240)?;
+//! assert_eq!((image.width, image.height), (320, 240));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod cpu;
+mod diff;
+mod draw;
+mod png;
+mod renderer;
+mod scene;
+pub mod text;
+
+pub use cpu::CpuRenderer;
+pub use diff::{DiffError, DiffStats, image_diff};
+pub use draw::{
+    ClipShape, Color, DrawCommand, DrawList, Font, Glyph, GlyphRun, ImageData, ImageDataError, Rect,
+};
+pub use png::{PngError, encode_png, write_png};
+pub use renderer::{BackendInfo, BackendKind, MAX_DIMENSION, RenderError, Renderer, RgbaImage};
+pub use scene::{ProbeRegions, ProbeScene, SceneError, probe_draw_list, probe_scene};
+
+/// Constants describing the probe scene.
+pub mod probe {
+    pub use crate::scene::{
+        BACKGROUND, CLIPPED_COLOR, DESIGN_HEIGHT, DESIGN_WIDTH, ELLIPSE_COLOR, OVERLAP_A_COLOR,
+        OVERLAP_B_COLOR, ROUNDED_RECT_COLOR, TEXT, TEXT_COLOR,
+    };
+}

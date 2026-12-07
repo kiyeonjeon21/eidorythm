@@ -1,0 +1,25 @@
+[package]
+name = "eidorythm-render"
+description = "Backend-independent draw lists and the CPU and GPU renderers for Eidorythm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["gpu"]
+# Vello on wgpu, rendering offscreen with texture readback.
+gpu = ["dep:vello", "dep:wgpu"]
+
+[dependencies]
+kurbo = { workspace = true }
+parley = { workspace = true }
+peniko = { workspace = true }
+png = { workspace = true }
+vello_cpu = { workspace = true }
+vello = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+
+[lints]
+workspace = true

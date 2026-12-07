@@ -10,6 +10,16 @@ repository = "https://github.com/kiyeonjeon21/eidorythm"
 rust-version = "1.94"
 
 [workspace.dependencies]
+# Rendering stack. These versions resolve to one wgpu, peniko and kurbo lineage;
+# see docs/adr/0001-rendering-stack.md before changing any of them.
+kurbo = "0.13.1"
+parley = { version = "0.13.0", default-features = false, features = ["std"] }
+peniko = "0.6.1"
+png = "0.18.1"
+vello = "0.12.1"
+vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "text", "u8_pipeline"] }
+wgpu = "30.0.2"
+
 proptest = "1.12.0"
 
 [workspace.lints.rust]
