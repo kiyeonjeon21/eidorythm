@@ -23,5 +23,16 @@ eidorythm-time = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 
+# These two demos carry `#[cfg(test)]` checks of their output (contrast of
+# every variation, tick labels against their gridlines); `test = true` makes
+# `cargo test` build and run them. The other examples stay auto-discovered.
+[[example]]
+name = "demo_c_data_to_motion"
+test = true
+
+[[example]]
+name = "demo_e_variations"
+test = true
+
 [lints]
 workspace = true

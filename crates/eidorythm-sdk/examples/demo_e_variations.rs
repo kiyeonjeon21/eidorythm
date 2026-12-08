@@ -50,11 +50,34 @@ struct Variation {
     values: &'static [f64],
 }
 
+/// How opaque the subtitle is over the background: the ink at this opacity,
+/// so the line under the headline reads quieter than the headline itself.
+const SUBTITLE_OPACITY: f64 = 0.75;
+
 fn main() -> Result<(), Failure> {
     let dir = output_dir()?;
     let mut backend = cpu_backend(WIDTH, HEIGHT)?;
 
-    let variations = [
+    let time = Timestamp::from_secs(2);
+    for (number, variation) in (1..).zip(&variations()) {
+        let project = build(variation)?;
+        save(&project, &dir, &format!("variation_{number}.eido"))?;
+        render_png(
+            &project,
+            time,
+            &mut backend,
+            &dir,
+            &format!("variation_{number}.png"),
+        )?;
+    }
+    Ok(())
+}
+
+/// The three variations: a light, a dark and a warm one. Each ink reaches
+/// WCAG AA contrast (4.5:1) against its background, the subtitle at
+/// [`SUBTITLE_OPACITY`] included.
+fn variations() -> [Variation; 3] {
+    [
         Variation {
             title: "Spring launch",
             subtitle: "Fresh picks for the season",
@@ -75,25 +98,11 @@ fn main() -> Result<(), Failure> {
             title: "Quarterly report",
             subtitle: "Four quarters of steady growth",
             background: rgb(0.98, 0.52, 0.26),
-            ink: rgb(1.0, 0.98, 0.95),
-            accent: rgb(0.16, 0.1, 0.24),
+            ink: rgb(0.14, 0.05, 0.03),
+            accent: rgb(1.0, 0.93, 0.8),
             values: &[2.0, 4.0, 6.0, 9.0],
         },
-    ];
-
-    let time = Timestamp::from_secs(2);
-    for (number, variation) in (1..).zip(&variations) {
-        let project = build(variation)?;
-        save(&project, &dir, &format!("variation_{number}.eido"))?;
-        render_png(
-            &project,
-            time,
-            &mut backend,
-            &dir,
-            &format!("variation_{number}.png"),
-        )?;
-    }
-    Ok(())
+    ]
 }
 
 /// The composition for one variation: a background, a disc, the headline
@@ -155,7 +164,7 @@ fn build(variation: &Variation) -> Result<Project, Failure> {
                     NodeBuilder::text("subtitle", variation.subtitle, 26.0)
                         .position((2.0, 88.0))
                         .color(variation.ink)
-                        .opacity(0.75),
+                        .opacity(SUBTITLE_OPACITY),
                 ),
         )
         .node(
@@ -195,4 +204,64 @@ fn build(variation: &Variation) -> Result<Project, Failure> {
         );
     }
     Ok(builder.build()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use eidorythm_sdk::Color;
+
+    use super::{SUBTITLE_OPACITY, variations};
+
+    /// The WCAG 2.x contrast ratio of two opaque colors, from 1 (none) to 21
+    /// (black on white).
+    fn contrast(a: Color, b: Color) -> f64 {
+        let (la, lb) = (luminance(a), luminance(b));
+        (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    }
+
+    /// The WCAG relative luminance of an sRGB color: each channel through
+    /// the sRGB transfer function to linear light, then weighted.
+    fn luminance(color: Color) -> f64 {
+        let linear = |c: f64| {
+            if c <= 0.040_45 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(color.r) + 0.7152 * linear(color.g) + 0.0722 * linear(color.b)
+    }
+
+    /// `ink` drawn at `opacity` over `background`, blended in non-linear
+    /// sRGB as the renderer blends.
+    fn over(ink: Color, background: Color, opacity: f64) -> Color {
+        let blend = |fg: f64, bg: f64| opacity * fg + (1.0 - opacity) * bg;
+        Color {
+            r: blend(ink.r, background.r),
+            g: blend(ink.g, background.g),
+            b: blend(ink.b, background.b),
+            a: 1.0,
+        }
+    }
+
+    #[test]
+    fn every_variation_meets_wcag_aa_contrast() {
+        for variation in variations() {
+            let title = contrast(variation.ink, variation.background);
+            let subtitle = contrast(
+                over(variation.ink, variation.background, SUBTITLE_OPACITY),
+                variation.background,
+            );
+            assert!(
+                title >= 4.5,
+                "{:?}: the title contrast is {title:.2}:1",
+                variation.title
+            );
+            assert!(
+                subtitle >= 4.5,
+                "{:?}: the subtitle contrast is {subtitle:.2}:1",
+                variation.title
+            );
+        }
+    }
 }
