@@ -12,10 +12,16 @@ rust-version.workspace = true
 gpu = ["eidorythm-render/gpu"]
 
 [dependencies]
+eidorythm-edit = { workspace = true }
 eidorythm-eval = { workspace = true }
 eidorythm-render = { workspace = true }
 eidorythm-scene = { workspace = true }
 eidorythm-time = { workspace = true }
+
+[dev-dependencies]
+# Reading the structured data and edit files of the examples and tests.
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true

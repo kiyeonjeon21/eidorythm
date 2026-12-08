@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use eidorythm_eval::EvaluatedScene;
 use eidorythm_render::{AssetError, Assets, LowerError, RgbaImage, encode_png, load_assets, lower};
 use eidorythm_scene::{Diagnostic, ErrorCode, Project};
+use eidorythm_time::Timestamp;
 
 use crate::backend::{Backend, check_size};
-use crate::project::{composition_path, io_error};
+use crate::project::{composition_path, evaluate, find_composition, io_error};
 
 /// Renders an evaluated scene of `project` as a `width` x `height` image on
 /// `backend`.
@@ -38,6 +39,32 @@ pub fn render_frame(
     check_size(width, height)?;
     let assets = load_scene_assets(project, base_dir, scene)?;
     render_scene(project, scene, &assets, width, height, backend)
+}
+
+/// Evaluates a composition of `project` at an exact time and renders it on
+/// `backend`: [`evaluate`] followed by [`render_frame`].
+///
+/// `composition` defaults to the first composition of the project and
+/// `size` to the composition's canvas. Asset files are resolved against
+/// `base_dir`, the directory of the project file.
+///
+/// # Errors
+///
+/// Returns the errors of [`evaluate`], such as
+/// [`ErrorCode::UnknownComposition`] or [`ErrorCode::TimeOutOfRange`], and
+/// those of [`render_frame`].
+pub fn render_frame_at(
+    project: &Project,
+    base_dir: &Path,
+    composition: Option<&str>,
+    time: Timestamp,
+    size: Option<(u32, u32)>,
+    backend: &mut Backend,
+) -> Result<RgbaImage, Diagnostic> {
+    let target = find_composition(project, composition)?;
+    let (width, height) = size.unwrap_or((target.width, target.height));
+    let scene = evaluate(project, Some(&target.id), time)?;
+    render_frame(project, base_dir, &scene, width, height, backend)
 }
 
 /// Loads every image and font the nodes of `scene` use, shown or hidden.
@@ -123,12 +150,12 @@ pub(crate) fn temporary_path(path: &Path) -> io::Result<PathBuf> {
     Ok(path.with_file_name(temporary_name))
 }
 
-/// Writes `bytes` to `path` through a new temporary file in the same
-/// directory that is then renamed onto `path`.
+/// Writes `bytes`, of any file type, to `path` through a new temporary file
+/// in the same directory that is then renamed onto `path`.
 ///
 /// On failure the temporary file is removed and `path` is left as it was;
 /// nothing that existed before is ever deleted.
-fn write_replacing(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_replacing(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let temporary = temporary_path(path)?;
     let mut file = OpenOptions::new()
         .write(true)

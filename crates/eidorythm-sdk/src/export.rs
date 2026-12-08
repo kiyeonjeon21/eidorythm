@@ -8,7 +8,7 @@ use eidorythm_scene::{Diagnostic, ErrorCode, MAX_FRAMES, Project};
 use eidorythm_time::{Duration, FrameRate, TimeError};
 
 use crate::backend::{Backend, check_size};
-use crate::ffmpeg::{Ffmpeg, encode_mp4};
+use crate::ffmpeg::{Ffmpeg, encode_mp4, ffmpeg_not_found, find_ffmpeg};
 use crate::frame::{load_scene_assets, render_scene, write_png_file};
 use crate::project::{evaluate, find_composition, io_error};
 
@@ -347,6 +347,51 @@ pub fn export_mp4(
             progress,
         )
     })
+}
+
+/// Renders a composition of `project`, whole or in part as `options` say, to
+/// `output`: an MP4 video when the path ends in `.mp4`, a directory of PNG
+/// frames otherwise (see [`OutputFormat::from_path`]).
+///
+/// This is [`plan_export`] followed by [`export_png_sequence`] or, with the
+/// `ffmpeg` program [`find_ffmpeg`] finds on `PATH`, [`export_mp4`]. The
+/// files are named and written as those functions describe. Asset files are
+/// resolved against `base_dir`, the directory of the project file. Returns
+/// the plan that was rendered, which tells the size, frame rate and frame
+/// count.
+///
+/// # Errors
+///
+/// Returns the errors of [`plan_export`], then
+/// [`ErrorCode::FfmpegNotFound`] for an MP4 without FFmpeg on `PATH` (before
+/// anything is rendered), and the errors of the export function.
+pub fn render_composition(
+    project: &Project,
+    base_dir: &Path,
+    options: &ExportOptions,
+    backend: &mut Backend,
+    output: &Path,
+) -> Result<ExportPlan, Diagnostic> {
+    let format = OutputFormat::from_path(output);
+    let plan = plan_export(project, options, format)?;
+    match format {
+        OutputFormat::Mp4 => {
+            let ffmpeg = find_ffmpeg().ok_or_else(ffmpeg_not_found)?;
+            export_mp4(
+                project,
+                base_dir,
+                &plan,
+                backend,
+                &ffmpeg,
+                output,
+                |_, _| {},
+            )?;
+        }
+        OutputFormat::PngSequence => {
+            export_png_sequence(project, base_dir, &plan, backend, output, |_, _| {})?;
+        }
+    }
+    Ok(plan)
 }
 
 /// Renders the frames of `plan` in order and hands each image to `sink`

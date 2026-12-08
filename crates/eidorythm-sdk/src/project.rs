@@ -1,4 +1,4 @@
-//! Loading a project file and evaluating its compositions.
+//! Loading and saving project files and evaluating their compositions.
 
 use std::fs::File;
 use std::io::{self, Read};
@@ -6,9 +6,12 @@ use std::path::Path;
 
 use eidorythm_eval::EvaluatedScene;
 use eidorythm_scene::{
-    Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Project, load_and_validate,
+    Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Project, SaveError, load_and_validate,
+    to_canonical_string, validate,
 };
 use eidorythm_time::Timestamp;
+
+use crate::frame::write_replacing;
 
 /// Reads, loads and validates a project file.
 ///
@@ -40,6 +43,54 @@ pub fn load_project(path: &Path) -> Result<Project, Vec<Diagnostic>> {
         )]
     })?;
     load_and_validate(&text)
+}
+
+/// The canonical `.eido` text of `project`, the one form
+/// [`eidorythm_scene::to_canonical_string`] writes: loading it gives back an
+/// equal project, and saving that reproduces the text byte for byte.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::NonFiniteNumber`] at the JSON Pointer of a number
+/// that is NaN or infinite, which JSON cannot represent.
+pub fn project_to_string(project: &Project) -> Result<String, Diagnostic> {
+    to_canonical_string(project).map_err(save_error)
+}
+
+/// Checks `project` and writes its canonical text (see
+/// [`project_to_string`]) to the file `path`.
+///
+/// The project is validated first, so a saved file always loads with
+/// [`load_project`]. The text goes to a temporary file next to `path` that is
+/// then renamed onto it, so a failure leaves `path` as it was and never
+/// leaves a partial file behind.
+///
+/// # Errors
+///
+/// Returns every problem [`eidorythm_scene::validate`] finds, a
+/// non-finite number as [`project_to_string`] does, and
+/// [`ErrorCode::IoError`] when the file cannot be written. Nothing is
+/// written in any of these cases.
+pub fn save_project(path: &Path, project: &Project) -> Result<(), Vec<Diagnostic>> {
+    let diagnostics = validate(project);
+    if !diagnostics.is_empty() {
+        return Err(diagnostics);
+    }
+    let text = project_to_string(project).map_err(|diagnostic| vec![diagnostic])?;
+    write_replacing(path, text.as_bytes())
+        .map_err(|err| vec![io_error(format!("cannot write {}: {err}", path.display()))])
+}
+
+/// The diagnostic for a project that cannot be written as text.
+fn save_error(err: SaveError) -> Diagnostic {
+    match err {
+        SaveError::NonFiniteNumber { path } => Diagnostic::new(
+            ErrorCode::NonFiniteNumber,
+            path,
+            "the number is NaN or infinite, which JSON cannot represent",
+        ),
+        SaveError::Serialize(message) => Diagnostic::new(ErrorCode::InvalidStructure, "", message),
+    }
 }
 
 /// Reads up to `limit + 1` bytes, enough to tell whether the file is over
