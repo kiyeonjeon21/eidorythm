@@ -182,6 +182,7 @@ The node's `time_offset`, `repeat` and `visibility` are stored like those of any
 In `fixtures/projects/valid/comprehensive.eido`, the node `intro_instance` in the composition `main` at `"30000/1001"` frames per second places the composition `intro` at `"24"` frames per second with a `time_offset` of `"2"`.
 
 A composition must not contain itself, directly or through other compositions (`composition_cycle`), and a reference to a missing composition is `dangling_composition_reference`.
+Placed compositions must not take any node deeper than `MAX_TOTAL_NESTING_DEPTH` (128) levels, counting the depth of each `composition` node it is reached through (`limit_nesting_depth`).
 How a nested composition is evaluated is described in [Nested compositions during evaluation](#nested-compositions-during-evaluation).
 
 ## Evaluation
@@ -205,7 +206,7 @@ It returns one of these errors instead:
 | `time_overflow` | An exact time computed for a node, such as its local time, does not fit in 64-bit integers. |
 | `non_finite_result` | A resolved value, world transform or opacity is NaN or infinite, for example when scales multiply past the largest `f64`. |
 
-A project that validation rejects is still evaluated without panicking, and can also fail with `dangling_composition_reference`, `composition_cycle` or `empty_keyframes`.
+A project that validation rejects is still evaluated without panicking, and can also fail with `dangling_composition_reference`, `composition_cycle`, `empty_keyframes` or `limit_nesting_depth` (a node nested deeper than `MAX_TOTAL_NESTING_DEPTH`, counting through nested compositions).
 
 ### Node timing during evaluation
 

@@ -8,8 +8,8 @@ use std::path::Path;
 use eidorythm_eval::{EvalError, EvaluatedContent, EvaluatedNode, EvaluatedScene, evaluate};
 use eidorythm_scene::{
     Animatable, Color, Composition, CompositionRef, Easing, ErrorCode, FORMAT_VERSION, Group,
-    Keyframe, Node, NodeContent, Project, Rect, Repeat, RoundedRect, Size, TimeInterval, Transform,
-    Vec2, load_and_validate,
+    Keyframe, MAX_TOTAL_NESTING_DEPTH, Node, NodeContent, Project, Rect, Repeat, RoundedRect, Size,
+    TimeInterval, Transform, Vec2, load_and_validate, validate,
 };
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 
@@ -952,6 +952,81 @@ fn unvalidated_projects_fail_without_panicking() {
         evaluate(&nan, "main", secs(0)).unwrap_err().code(),
         ErrorCode::NonFiniteResult
     );
+}
+
+/// `levels` compositions `c0`, `c1`, ..., each placing the next with one
+/// `composition` node `p<i>` at depth `i + 1`; the last holds one rect `leaf`,
+/// which ends up at depth `levels` when `c0` is evaluated.
+fn chain(levels: usize) -> Project {
+    projects(
+        (0..levels)
+            .map(|level| {
+                let node = if level + 1 < levels {
+                    instance(&format!("p{level}"), &format!("c{}", level + 1))
+                } else {
+                    rect("leaf")
+                };
+                composition(&format!("c{level}"), FrameRate::FPS_30, 1, vec![node])
+            })
+            .collect(),
+    )
+}
+
+/// Evaluates `c0` of `project` at 0 on a new thread with a 2 MiB stack, the
+/// default size of a spawned thread, so that running out of stack would
+/// crash the test.
+fn evaluate_on_small_stack(project: Project) -> Result<EvaluatedScene, EvalError> {
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || evaluate(&project, "c0", secs(0)))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn nesting_at_the_total_limit_evaluates_on_a_small_stack() {
+    let project = chain(MAX_TOTAL_NESTING_DEPTH);
+    assert_eq!(validate(&project), []);
+    let scene = evaluate_on_small_stack(project).unwrap();
+    assert_eq!(scene.nodes.len(), MAX_TOTAL_NESTING_DEPTH);
+    let leaf = node(&scene, "leaf");
+    assert!(leaf.visible);
+    assert_eq!(leaf.instance_path.len(), MAX_TOTAL_NESTING_DEPTH - 1);
+    assert_eq!(leaf.instance_path.first().map(String::as_str), Some("p0"));
+}
+
+#[test]
+fn nesting_past_the_total_limit_is_an_error_not_a_crash() {
+    // Validation rejects the chain; evaluation stops at the first node past
+    // the limit instead of recursing 5000 levels deep.
+    let project = chain(5000);
+    assert!(!validate(&project).is_empty());
+    let error = evaluate_on_small_stack(project).unwrap_err();
+    assert_eq!(
+        error,
+        EvalError::NestingTooDeep {
+            node_id: format!("p{MAX_TOTAL_NESTING_DEPTH}"),
+        }
+    );
+    assert_eq!(error.code(), ErrorCode::LimitNestingDepth);
+
+    // Group nesting counts too, which only an unvalidated project can push
+    // past the limit inside one composition.
+    let mut deep = rect("leaf");
+    for level in (1..=MAX_TOTAL_NESTING_DEPTH).rev() {
+        deep = group(&format!("g{level}"), vec![deep]);
+    }
+    assert_eq!(
+        evaluate(&project_named("c0", deep), "c0", secs(0)).unwrap_err(),
+        EvalError::NestingTooDeep {
+            node_id: "leaf".to_owned(),
+        }
+    );
+}
+
+fn project_named(id: &str, node: Node) -> Project {
+    projects(vec![composition(id, FrameRate::FPS_30, 1, vec![node])])
 }
 
 // Determinism and serialization.

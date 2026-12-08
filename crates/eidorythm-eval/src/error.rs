@@ -2,12 +2,12 @@
 
 use core::fmt;
 
-use eidorythm_scene::ErrorCode;
+use eidorythm_scene::{ErrorCode, MAX_TOTAL_NESTING_DEPTH};
 use eidorythm_time::{Duration, Timestamp};
 
 /// Why a composition could not be evaluated.
 ///
-/// The first four variants can happen for any project; the last three only
+/// The first four variants can happen for any project; the last four only
 /// for a project that [`eidorythm_scene::validate`] would reject.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EvalError {
@@ -60,6 +60,13 @@ pub enum EvalError {
         /// The property, such as `"opacity"` or `"transform/position"`.
         property: &'static str,
     },
+    /// A node is nested deeper than
+    /// [`eidorythm_scene::MAX_TOTAL_NESTING_DEPTH`], counting through the
+    /// compositions it is placed in.
+    NestingTooDeep {
+        /// The id of the first node past the limit.
+        node_id: String,
+    },
 }
 
 impl EvalError {
@@ -73,6 +80,7 @@ impl EvalError {
             Self::DanglingCompositionReference { .. } => ErrorCode::DanglingCompositionReference,
             Self::CompositionCycle { .. } => ErrorCode::CompositionCycle,
             Self::EmptyKeyframes { .. } => ErrorCode::EmptyKeyframes,
+            Self::NestingTooDeep { .. } => ErrorCode::LimitNestingDepth,
         }
     }
 
@@ -84,7 +92,8 @@ impl EvalError {
             | Self::NonFiniteResult { node_id, .. }
             | Self::DanglingCompositionReference { node_id, .. }
             | Self::CompositionCycle { node_id, .. }
-            | Self::EmptyKeyframes { node_id, .. } => Some(node_id),
+            | Self::EmptyKeyframes { node_id, .. }
+            | Self::NestingTooDeep { node_id } => Some(node_id),
         }
     }
 }
@@ -128,6 +137,10 @@ impl fmt::Display for EvalError {
             Self::EmptyKeyframes { node_id, property } => {
                 write!(f, "the {property} of node {node_id:?} has no keyframes")
             }
+            Self::NestingTooDeep { node_id } => write!(
+                f,
+                "node {node_id:?} is nested more than {MAX_TOTAL_NESTING_DEPTH} levels deep, counting through placed compositions"
+            ),
         }
     }
 }
@@ -193,6 +206,11 @@ mod tests {
                     property: "opacity",
                 },
                 "empty_keyframes",
+                Some("n"),
+            ),
+            (
+                EvalError::NestingTooDeep { node_id: node_id() },
+                "limit_nesting_depth",
                 Some("n"),
             ),
         ];

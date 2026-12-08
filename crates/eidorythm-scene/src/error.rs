@@ -30,8 +30,9 @@ pub enum ErrorCode {
     InvalidStructure,
     /// The input is larger than [`crate::MAX_INPUT_BYTES`].
     LimitInputSize,
-    /// Arrays and objects are nested deeper than [`crate::MAX_JSON_DEPTH`], or
-    /// nodes are nested deeper than [`crate::MAX_NESTING_DEPTH`].
+    /// Arrays and objects are nested deeper than [`crate::MAX_JSON_DEPTH`],
+    /// nodes are nested deeper than [`crate::MAX_NESTING_DEPTH`], or nested
+    /// compositions take nodes deeper than [`crate::MAX_TOTAL_NESTING_DEPTH`].
     LimitNestingDepth,
     /// An asset, composition or node has an empty id.
     EmptyId,

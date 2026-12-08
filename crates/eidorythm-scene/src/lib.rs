@@ -44,6 +44,7 @@ mod validate;
 pub use error::{Diagnostic, ErrorCode};
 pub use limits::{
     MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NESTING_DEPTH, MAX_NODES,
+    MAX_TOTAL_NESTING_DEPTH,
 };
 pub use load::{MAX_INPUT_BYTES, MAX_JSON_DEPTH, load_str};
 pub use model::{

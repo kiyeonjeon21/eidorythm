@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use crate::error::{Diagnostic, ErrorCode};
 use crate::limits::{
     MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NESTING_DEPTH, MAX_NODES,
+    MAX_TOTAL_NESTING_DEPTH,
 };
 use crate::model::{
-    Animatable, AssetKind, Clip, Color, Composition, Easing, FORMAT_VERSION, Node, NodeContent,
-    PathCommand, Project, Size, Stroke, Transform, Vec2,
+    Animatable, AssetKind, Clip, Color, Composition, CompositionRef, Easing, FORMAT_VERSION, Node,
+    NodeContent, PathCommand, Project, Size, Stroke, Transform, Vec2,
 };
 
 /// Checks the rules a well-formed project must also follow, returning every
@@ -29,7 +30,8 @@ use crate::model::{
 /// - asset paths are relative, use `/`, stay inside the project directory and
 ///   name a file;
 /// - the project stays within [`MAX_NODES`], [`MAX_NESTING_DEPTH`],
-///   [`MAX_CANVAS_DIMENSION`], [`MAX_CANVAS_PIXELS`] and [`MAX_FRAMES`].
+///   [`MAX_TOTAL_NESTING_DEPTH`], [`MAX_CANVAS_DIMENSION`],
+///   [`MAX_CANVAS_PIXELS`] and [`MAX_FRAMES`].
 ///
 /// Diagnostics come in document order, and a duplicate is reported at the
 /// later occurrence. Problems with an id, the node count, the nesting depth,
@@ -66,6 +68,10 @@ struct Validator<'a> {
     /// composition and their position among that composition's `composition`
     /// nodes, with the cycle they close.
     cycles: BTreeMap<(usize, usize), String>,
+    /// The deepest any node of each composition ends up, by composition
+    /// index, counting through the compositions it places (see
+    /// [`MAX_TOTAL_NESTING_DEPTH`]).
+    total_depths: Vec<usize>,
     /// The path of the first node with each id.
     node_ids: BTreeMap<&'a str, String>,
     node_count: usize,
@@ -81,13 +87,14 @@ impl<'a> Validator<'a> {
         for (index, composition) in project.compositions.iter().enumerate() {
             compositions.entry(composition.id.as_str()).or_insert(index);
         }
-        let cycles = find_cycles(project, &compositions);
+        let (cycles, total_depths) = follow_references(project, &compositions);
         Self {
             diagnostics: Vec::new(),
             node_id: None,
             assets,
             compositions,
             cycles,
+            total_depths,
             node_ids: BTreeMap::new(),
             node_count: 0,
         }
@@ -288,6 +295,9 @@ impl<'a> Validator<'a> {
                 format!("nodes are nested more than {MAX_NESTING_DEPTH} levels deep"),
             );
         }
+        if let NodeContent::Composition(reference) = &node.content {
+            self.total_depth(composition, *references, reference, path, depth);
+        }
         let mut node_ids = core::mem::take(&mut self.node_ids);
         self.id(path, &node.id, "node", &mut node_ids);
         self.node_ids = node_ids;
@@ -404,6 +414,43 @@ impl<'a> Validator<'a> {
                     self.report(ErrorCode::CompositionCycle, path, message);
                 }
             }
+        }
+    }
+
+    /// Reports the `composition` node at `depth` that is the `ordinal`-th of
+    /// its composition if the composition it places stays within
+    /// [`MAX_TOTAL_NESTING_DEPTH`] on its own but placing it here takes its
+    /// nodes past the limit.
+    ///
+    /// A placed composition already past the limit has the problem reported
+    /// inside it, and a reference that closes a cycle is reported as a cycle.
+    fn total_depth(
+        &mut self,
+        composition: usize,
+        ordinal: usize,
+        reference: &CompositionRef,
+        path: &str,
+        depth: usize,
+    ) {
+        if self.cycles.contains_key(&(composition, ordinal)) {
+            return;
+        }
+        let Some(&target) = self.compositions.get(reference.composition.as_str()) else {
+            return;
+        };
+        let Some(&inner) = self.total_depths.get(target) else {
+            return;
+        };
+        let total = depth.saturating_add(inner);
+        if inner <= MAX_TOTAL_NESTING_DEPTH && total > MAX_TOTAL_NESTING_DEPTH {
+            self.report(
+                ErrorCode::LimitNestingDepth,
+                path,
+                format!(
+                    "placing the composition {:?} here nests its nodes {total} levels deep, counting through placed compositions; the limit is {MAX_TOTAL_NESTING_DEPTH}",
+                    reference.composition
+                ),
+            );
         }
     }
 
@@ -629,31 +676,48 @@ fn push_children<'a>(stack: &mut Vec<Pending<'a>>, node: &'a Node, path: &str, d
     }
 }
 
-/// Finds the `composition` nodes that close a cycle of compositions.
+/// A composition's `composition` nodes and how deep its nodes nest.
+struct References {
+    /// The resolved target and the depth of each `composition` node, in
+    /// document order.
+    targets: Vec<(Option<usize>, usize)>,
+    /// The depth of the composition's deepest node, 0 if it has none.
+    depth: usize,
+}
+
+/// Finds the `composition` nodes that close a cycle of compositions, and how
+/// deep the nodes of each composition end up through the compositions it
+/// places.
 ///
 /// An iterative depth-first search over the compositions, in document order,
 /// follows each composition's references in document order. A reference to a
 /// composition still on the search path closes a cycle; that reference is
 /// reported, so every cycle yields at least one diagnostic and a simple cycle
-/// exactly one. Returns the cycles keyed like [`Validator::cycles`].
-fn find_cycles(
+/// exactly one. Returns the cycles keyed like [`Validator::cycles`] and the
+/// total depths like [`Validator::total_depths`], where a reference that
+/// closes a cycle adds nothing to the depth.
+fn follow_references(
     project: &Project,
     compositions: &BTreeMap<&str, usize>,
-) -> BTreeMap<(usize, usize), String> {
-    // The resolved target of each `composition` node, per composition.
-    let references: Vec<Vec<Option<usize>>> = project
+) -> (BTreeMap<(usize, usize), String>, Vec<usize>) {
+    let references: Vec<References> = project
         .compositions
         .iter()
         .map(|composition| {
-            let mut targets = Vec::new();
+            let mut references = References {
+                targets: Vec::new(),
+                depth: 0,
+            };
             let mut stack = top_level(&composition.nodes, "");
             while let Some((node, path, depth)) = stack.pop() {
+                references.depth = references.depth.max(depth);
                 if let NodeContent::Composition(reference) = &node.content {
-                    targets.push(compositions.get(reference.composition.as_str()).copied());
+                    let target = compositions.get(reference.composition.as_str()).copied();
+                    references.targets.push((target, depth));
                 }
                 push_children(&mut stack, node, &path, depth);
             }
-            targets
+            references
         })
         .collect();
 
@@ -665,6 +729,7 @@ fn find_cycles(
     }
     let mut state = vec![State::Unvisited; references.len()];
     let mut cycles = BTreeMap::new();
+    let mut total_depths = vec![0; references.len()];
     for root in 0..references.len() {
         if state[root] != State::Unvisited {
             continue;
@@ -674,7 +739,19 @@ fn find_cycles(
         // next reference to follow.
         let mut path: Vec<(usize, usize)> = vec![(root, 0)];
         while let Some(&(current, ordinal)) = path.last() {
-            let Some(&target) = references[current].get(ordinal) else {
+            let Some(&(target, _)) = references[current].targets.get(ordinal) else {
+                // Every composition this one places is done, except those
+                // still on the path, whose references close a cycle.
+                let own = &references[current];
+                total_depths[current] = own
+                    .targets
+                    .iter()
+                    .filter_map(|&(target, depth)| {
+                        let target = target?;
+                        (state[target] == State::Done)
+                            .then(|| depth.saturating_add(total_depths[target]))
+                    })
+                    .fold(own.depth, usize::max);
                 state[current] = State::Done;
                 path.pop();
                 continue;
@@ -705,7 +782,7 @@ fn find_cycles(
             }
         }
     }
-    cycles
+    (cycles, total_depths)
 }
 
 #[cfg(test)]
@@ -714,8 +791,7 @@ mod tests {
 
     use super::*;
     use crate::model::{
-        Asset, CompositionRef, Ellipse, Group, Image, Keyframe, Path, Rect, Repeat, RoundedRect,
-        Text, TimeInterval,
+        Asset, Ellipse, Group, Image, Keyframe, Path, Rect, Repeat, RoundedRect, Text, TimeInterval,
     };
     use crate::{MAX_JSON_DEPTH, load_str, to_canonical_string};
 
@@ -1419,6 +1495,102 @@ mod tests {
         p.compositions[0].nodes.push(nested(MAX_NESTING_DEPTH + 1));
         p.compositions[0].nodes[1] = rename(p.compositions[0].nodes[1].clone(), "m");
         assert_eq!(validate(&p).len(), 2);
+    }
+
+    /// `levels` compositions `c0`, `c1`, ..., each placing the next with one
+    /// `composition` node `p<i>`; the last holds one rect `leaf`. The leaf
+    /// ends up at depth `levels` when `c0` is evaluated.
+    fn chain(levels: usize) -> Project {
+        let compositions = (0..levels)
+            .map(|level| {
+                let node = if level + 1 < levels {
+                    instance(&format!("p{level}"), &format!("c{}", level + 1))
+                } else {
+                    rect("leaf")
+                };
+                composition(&format!("c{level}"), vec![node])
+            })
+            .collect();
+        Project {
+            version: FORMAT_VERSION,
+            assets: Vec::new(),
+            compositions,
+        }
+    }
+
+    #[test]
+    fn nested_compositions_at_the_total_limit_are_valid() {
+        assert_eq!(validate(&chain(MAX_TOTAL_NESTING_DEPTH)), []);
+    }
+
+    #[test]
+    fn nested_compositions_over_the_total_limit_are_reported_once() {
+        assert_eq!(
+            found(&chain(MAX_TOTAL_NESTING_DEPTH + 1)),
+            one(
+                ErrorCode::LimitNestingDepth,
+                "/compositions/0/nodes/0",
+                Some("p0")
+            )
+        );
+
+        // Only the first composition node that goes past the limit is
+        // reported, however long the chain; `c<i>` reaches depth
+        // `levels - i`.
+        let levels = 5000;
+        let first = levels - MAX_TOTAL_NESTING_DEPTH - 1;
+        let errors = validate(&chain(levels));
+        assert_eq!(errors.len(), 1, "{errors:#?}");
+        assert_eq!(errors[0].code, ErrorCode::LimitNestingDepth);
+        assert_eq!(errors[0].path, format!("/compositions/{first}/nodes/0"));
+        assert_eq!(errors[0].node_id, Some(format!("p{first}")));
+        assert!(
+            errors[0]
+                .message
+                .contains(&format!("{} levels deep", MAX_TOTAL_NESTING_DEPTH + 1)),
+            "{}",
+            errors[0].message
+        );
+    }
+
+    #[test]
+    fn total_depth_adds_the_depth_of_each_composition_node() {
+        // Compositions s0, s1, ... each place the next from depth
+        // MAX_NESTING_DEPTH, and the last nests MAX_NESTING_DEPTH deep, so
+        // the deepest node of s0 is exactly at the total limit.
+        assert_eq!(MAX_TOTAL_NESTING_DEPTH % MAX_NESTING_DEPTH, 0);
+        let placing = MAX_TOTAL_NESTING_DEPTH / MAX_NESTING_DEPTH - 1;
+        let mut compositions: Vec<Composition> = (0..placing)
+            .map(|index| {
+                let mut node = instance(&format!("s{index}"), &format!("s{}", index + 1));
+                for level in (1..MAX_NESTING_DEPTH).rev() {
+                    node = group(&format!("s{index}_g{level}"), vec![node]);
+                }
+                composition(&format!("s{index}"), vec![node])
+            })
+            .collect();
+        compositions.push(composition(
+            &format!("s{placing}"),
+            vec![nested(MAX_NESTING_DEPTH)],
+        ));
+        let mut p = Project {
+            version: FORMAT_VERSION,
+            assets: Vec::new(),
+            compositions,
+        };
+        assert_eq!(validate(&p), []);
+
+        // Placing s0 even from a top-level node goes one level past it.
+        p.compositions
+            .push(composition("top", vec![instance("place_s0", "s0")]));
+        assert_eq!(
+            found(&p),
+            one(
+                ErrorCode::LimitNestingDepth,
+                &format!("/compositions/{}/nodes/0", placing + 1),
+                Some("place_s0")
+            )
+        );
     }
 
     fn rename(mut node: Node, prefix: &str) -> Node {

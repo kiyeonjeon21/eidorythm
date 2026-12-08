@@ -23,6 +23,21 @@ pub const MAX_NODES: usize = 10_000;
 /// depth 32 needs 105 of the 120 JSON levels.
 pub const MAX_NESTING_DEPTH: usize = 32;
 
+/// The deepest a node may end up once every `composition` node is replaced
+/// by the nodes of the composition it places: the node's depth in its own
+/// composition plus the depth of each `composition` node it is reached
+/// through.
+///
+/// A composition's top-level nodes placed by a `composition` node at depth
+/// `d` are at depth `d + 1`. The limit bounds how deeply evaluation recurses
+/// through nested compositions, so evaluating any valid project fits the
+/// stack of any thread.
+///
+/// Exceeding it is reported as [`crate::ErrorCode::LimitNestingDepth`] at
+/// each `composition` node that places a composition within the limit but
+/// takes its nodes past the limit.
+pub const MAX_TOTAL_NESTING_DEPTH: usize = 128;
+
 /// The largest canvas width or height of a composition, in pixels.
 ///
 /// Exceeding it is reported as [`crate::ErrorCode::LimitCanvasSize`].

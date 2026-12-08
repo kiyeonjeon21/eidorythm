@@ -1,8 +1,8 @@
 //! The depth-first walk that evaluates a composition at one time.
 
 use eidorythm_scene::{
-    Animatable, Color, Composition, CompositionRef, Node, NodeContent, Project, Size, Stroke,
-    Transform, Vec2,
+    Animatable, Color, Composition, CompositionRef, MAX_TOTAL_NESTING_DEPTH, Node, NodeContent,
+    Project, Size, Stroke, Transform, Vec2,
 };
 use eidorythm_time::Timestamp;
 
@@ -39,8 +39,8 @@ const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 /// - [`EvalError::NonFiniteResult`] if a resolved value, transform or
 ///   opacity is NaN or infinite.
 /// - [`EvalError::DanglingCompositionReference`],
-///   [`EvalError::CompositionCycle`] and [`EvalError::EmptyKeyframes`] for
-///   projects that validation rejects.
+///   [`EvalError::CompositionCycle`], [`EvalError::EmptyKeyframes`] and
+///   [`EvalError::NestingTooDeep`] for projects that validation rejects.
 pub fn evaluate(
     project: &Project,
     composition: &str,
@@ -68,6 +68,7 @@ pub fn evaluate(
         world: IDENTITY,
         opacity: 1.0,
         visible: true,
+        depth: 0,
     };
     for node in &root.nodes {
         walk.node(node, context)?;
@@ -101,6 +102,9 @@ struct Context {
     opacity: f64,
     /// Whether every ancestor is shown.
     visible: bool,
+    /// The parent's depth, counting through the `composition` nodes it is
+    /// reached through; 0 for a top-level node of the evaluated composition.
+    depth: usize,
 }
 
 /// The state of one evaluation: the output so far and the path to the node
@@ -118,7 +122,16 @@ struct Walk<'a> {
 
 impl<'a> Walk<'a> {
     /// Evaluates `node`, appends it, and then evaluates what it contains.
+    ///
+    /// The walk recurses once per level of nesting, so a node deeper than
+    /// [`MAX_TOTAL_NESTING_DEPTH`] stops it before the stack can run out.
     fn node(&mut self, node: &'a Node, parent: Context) -> Result<(), EvalError> {
+        let depth = parent.depth + 1;
+        if depth > MAX_TOTAL_NESTING_DEPTH {
+            return Err(EvalError::NestingTooDeep {
+                node_id: node.id.clone(),
+            });
+        }
         let visible = parent.visible && timing::is_visible(&node.visibility, parent.time);
         let local_time = timing::local_time(parent.time, node.time_offset, node.repeat.as_ref())
             .map_err(|_| overflow(node))?;
@@ -169,6 +182,7 @@ impl<'a> Walk<'a> {
             world,
             opacity,
             visible,
+            depth,
         };
         match &node.content {
             NodeContent::Group(group) => {

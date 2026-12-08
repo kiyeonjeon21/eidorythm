@@ -301,7 +301,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `unknown_field` | loading | An object has a member the format does not define. |
 | `invalid_structure` | loading | A value has the wrong type or shape, a required member is missing, the document is not an object, or a time string is malformed (including a frame rate that is not positive). |
 | `limit_input_size` | loading | The input is larger than `MAX_INPUT_BYTES`. |
-| `limit_nesting_depth` | loading and validation | Arrays and objects nest deeper than `MAX_JSON_DEPTH`, or nodes nest deeper than `MAX_NESTING_DEPTH`. |
+| `limit_nesting_depth` | loading and validation | Arrays and objects nest deeper than `MAX_JSON_DEPTH`, nodes nest deeper than `MAX_NESTING_DEPTH`, or nested compositions take nodes deeper than `MAX_TOTAL_NESTING_DEPTH`. |
 | `empty_id` | validation | An asset, composition or node has an empty id. |
 | `duplicate_id` | validation | A node has the id of an earlier node, a composition the id of an earlier composition, or an asset the id of an earlier asset. |
 | `dangling_asset_reference` | validation | A node refers to an asset id that does not exist or names an asset of the wrong kind. |
@@ -323,7 +323,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `non_finite_result` | evaluation | Evaluation produced a number that is NaN or infinite. |
 
 The evaluation codes are returned by `evaluate` in `eidorythm-eval` (see `docs/TEMPORAL_MODEL.md`), never by loading or validation.
-Evaluating a project that was not validated can also return `dangling_composition_reference`, `composition_cycle` or `empty_keyframes`.
+Evaluating a project that was not validated can also return `dangling_composition_reference`, `composition_cycle`, `empty_keyframes` or `limit_nesting_depth`.
 
 One more code, `io_error`, is not part of `ErrorCode`: the `eidorythm` command-line tool (crate `eidorythm-cli`) reports it in the same diagnostic shape when it cannot read a project file.
 
@@ -338,6 +338,7 @@ The values are the constants in `crates/eidorythm-scene/src/limits.rs` and `crat
 | `MAX_JSON_DEPTH` | 120 | loading | `limit_nesting_depth` | The deepest nesting of JSON arrays and objects; the top-level object is depth 1. |
 | `MAX_NODES` | 10000 | validation | `limit_node_count` | The most nodes in a project, counted over all compositions and nesting levels. |
 | `MAX_NESTING_DEPTH` | 32 | validation | `limit_nesting_depth` | The deepest a node may be nested; a composition's top-level nodes are at depth 1. |
+| `MAX_TOTAL_NESTING_DEPTH` | 128 | validation and evaluation | `limit_nesting_depth` | The deepest a node may end up through nested compositions: its depth in its own composition plus the depth of each `composition` node it is reached through. |
 | `MAX_CANVAS_DIMENSION` | 8192 | validation | `limit_canvas_size` | The largest canvas width or height, in pixels. |
 | `MAX_CANVAS_PIXELS` | 16777216 (4096 x 4096) | validation | `limit_canvas_size` | The largest canvas area, in pixels. |
 | `MAX_FRAMES` | 216000 | validation | `limit_frame_count` | The most frames in a composition: two hours at 30 frames per second. |
@@ -348,6 +349,11 @@ A node at depth `k` is a JSON value at depth `3k + 2`, and the deepest value ins
 `MAX_NODES` counts node objects in the document: a composition placed by several `composition` nodes is counted once.
 Exceeding it is reported once, at the first node past the limit in document order.
 Exceeding `MAX_NESTING_DEPTH` is reported at the first node of each branch that is deeper than the limit.
+
+`MAX_TOTAL_NESTING_DEPTH` counts depth as if every `composition` node were replaced by the nodes of the composition it places, so the top-level nodes placed by a `composition` node at depth `d` are at depth `d + 1`.
+Evaluation recurses once per level, and the limit keeps that recursion within the stack of any thread, including a spawned thread's default 2 MiB.
+Exceeding it is reported at each `composition` node whose placed composition stays within the limit on its own but ends up past it from where it is placed; a placed composition already past the limit has the problem reported inside it.
+Evaluation checks the same limit and fails with `limit_nesting_depth` at the first node past it, which only an unvalidated project can reach.
 
 `MAX_CANVAS_PIXELS` equals the largest canvas the renderer in `eidorythm-render` accepts (its `MAX_PIXELS`), so every valid composition fits a render target.
 A side above `MAX_CANVAS_DIMENSION` is reported at that side (`/compositions/<i>/width` or `/compositions/<i>/height`); an area above `MAX_CANVAS_PIXELS` with both sides in range is reported at the composition.
