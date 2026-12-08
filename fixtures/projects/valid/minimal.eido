@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "assets": [],
+  "compositions": [
+    {
+      "id": "main",
+      "width": 640,
+      "height": 360,
+      "frame_rate": "30",
+      "duration": "1",
+      "nodes": []
+    }
+  ]
+}

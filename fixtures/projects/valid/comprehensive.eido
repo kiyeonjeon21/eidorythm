@@ -1,0 +1,600 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "logo",
+      "kind": "image",
+      "path": "assets/logo.png"
+    },
+    {
+      "id": "inter",
+      "kind": "font",
+      "path": "fonts/Inter-Regular.ttf"
+    }
+  ],
+  "compositions": [
+    {
+      "id": "main",
+      "width": 1920,
+      "height": 1080,
+      "frame_rate": "30000/1001",
+      "duration": "10",
+      "nodes": [
+        {
+          "id": "background",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 1920.0,
+                "height": 1080.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.07,
+                "g": 0.08,
+                "b": 0.1,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "stage",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 400.0,
+                "y": 225.0
+              }
+            },
+            "position": {
+              "keyframes": [
+                {
+                  "time": "0",
+                  "value": {
+                    "x": 560.0,
+                    "y": 540.0
+                  },
+                  "easing": {
+                    "cubic_bezier": {
+                      "x1": 0.42,
+                      "y1": 0.0,
+                      "x2": 0.58,
+                      "y2": 1.0
+                    }
+                  }
+                },
+                {
+                  "time": "2",
+                  "value": {
+                    "x": 960.0,
+                    "y": 540.0
+                  },
+                  "easing": "linear"
+                }
+              ]
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "keyframes": [
+                {
+                  "time": "0",
+                  "value": -5.0,
+                  "easing": "linear"
+                },
+                {
+                  "time": "2",
+                  "value": 0.0,
+                  "easing": "linear"
+                }
+              ]
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": {
+            "origin": {
+              "x": 0.0,
+              "y": 0.0
+            },
+            "size": {
+              "width": 800.0,
+              "height": 450.0
+            },
+            "corner_radius": 24.0
+          },
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "group",
+            "children": [
+              {
+                "id": "card",
+                "transform": {
+                  "anchor": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "position": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "static": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "static": 0.0
+                  }
+                },
+                "opacity": {
+                  "static": 1.0
+                },
+                "clip": null,
+                "time_offset": "0",
+                "repeat": null,
+                "visibility": [],
+                "content": {
+                  "kind": "rounded_rect",
+                  "size": {
+                    "static": {
+                      "width": 800.0,
+                      "height": 450.0
+                    }
+                  },
+                  "corner_radius": {
+                    "keyframes": [
+                      {
+                        "time": "0",
+                        "value": 0.0,
+                        "easing": "step"
+                      },
+                      {
+                        "time": "1",
+                        "value": 24.0,
+                        "easing": "step"
+                      }
+                    ]
+                  },
+                  "fill": {
+                    "static": {
+                      "r": 0.2,
+                      "g": 0.3,
+                      "b": 0.6,
+                      "a": 1.0
+                    }
+                  },
+                  "stroke": {
+                    "color": {
+                      "static": {
+                        "r": 1.0,
+                        "g": 1.0,
+                        "b": 1.0,
+                        "a": 0.5
+                      }
+                    },
+                    "width": {
+                      "static": 4.0
+                    }
+                  }
+                }
+              },
+              {
+                "id": "dot",
+                "transform": {
+                  "anchor": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "position": {
+                    "static": {
+                      "x": 360.0,
+                      "y": 185.0
+                    }
+                  },
+                  "scale": {
+                    "static": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "static": 0.0
+                  }
+                },
+                "opacity": {
+                  "static": 1.0
+                },
+                "clip": null,
+                "time_offset": "0",
+                "repeat": {
+                  "period": "1",
+                  "count": 3
+                },
+                "visibility": [],
+                "content": {
+                  "kind": "ellipse",
+                  "size": {
+                    "static": {
+                      "width": 80.0,
+                      "height": 80.0
+                    }
+                  },
+                  "fill": {
+                    "keyframes": [
+                      {
+                        "time": "0",
+                        "value": {
+                          "r": 1.0,
+                          "g": 0.4,
+                          "b": 0.2,
+                          "a": 1.0
+                        },
+                        "easing": "linear"
+                      },
+                      {
+                        "time": "1/2",
+                        "value": {
+                          "r": 1.0,
+                          "g": 0.8,
+                          "b": 0.2,
+                          "a": 0.5
+                        },
+                        "easing": "linear"
+                      }
+                    ]
+                  },
+                  "stroke": null
+                }
+              },
+              {
+                "id": "wave",
+                "transform": {
+                  "anchor": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "position": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "static": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "static": 0.0
+                  }
+                },
+                "opacity": {
+                  "static": 1.0
+                },
+                "clip": null,
+                "time_offset": "0",
+                "repeat": null,
+                "visibility": [],
+                "content": {
+                  "kind": "path",
+                  "commands": [
+                    {
+                      "move_to": {
+                        "x": 0.0,
+                        "y": 225.0
+                      }
+                    },
+                    {
+                      "line_to": {
+                        "x": 100.0,
+                        "y": 225.0
+                      }
+                    },
+                    {
+                      "quad_to": {
+                        "control": {
+                          "x": 200.0,
+                          "y": 100.0
+                        },
+                        "to": {
+                          "x": 300.0,
+                          "y": 225.0
+                        }
+                      }
+                    },
+                    {
+                      "cubic_to": {
+                        "control1": {
+                          "x": 400.0,
+                          "y": 350.0
+                        },
+                        "control2": {
+                          "x": 500.0,
+                          "y": 100.0
+                        },
+                        "to": {
+                          "x": 600.0,
+                          "y": 225.0
+                        }
+                      }
+                    },
+                    "close"
+                  ],
+                  "fill": null,
+                  "stroke": {
+                    "color": {
+                      "static": {
+                        "r": 1.0,
+                        "g": 1.0,
+                        "b": 1.0,
+                        "a": 0.5
+                      }
+                    },
+                    "width": {
+                      "static": 4.0
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "caption",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 160.0,
+                "y": 900.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "keyframes": [
+              {
+                "time": "1",
+                "value": 0.0,
+                "easing": "linear"
+              },
+              {
+                "time": "3/2",
+                "value": 1.0,
+                "easing": "linear"
+              }
+            ]
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [
+            {
+              "start": "1",
+              "end": "9/2"
+            }
+          ],
+          "content": {
+            "kind": "text",
+            "text": "Eidorythm é → 时间",
+            "font": "inter",
+            "font_size": {
+              "static": 64.0
+            },
+            "color": {
+              "static": {
+                "r": 1.0,
+                "g": 1.0,
+                "b": 1.0,
+                "a": 1.0
+              }
+            }
+          }
+        },
+        {
+          "id": "logo_image",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 1600.0,
+                "y": 60.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.75
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "image",
+            "asset": "logo",
+            "size": {
+              "static": {
+                "width": 256.0,
+                "height": 128.0
+              }
+            }
+          }
+        },
+        {
+          "id": "intro_instance",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 640.0,
+                "y": 360.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "2",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "composition",
+            "composition": "intro"
+          }
+        }
+      ]
+    },
+    {
+      "id": "intro",
+      "width": 640,
+      "height": 360,
+      "frame_rate": "24",
+      "duration": "3",
+      "nodes": [
+        {
+          "id": "intro_title",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "text",
+            "text": "Intro",
+            "font": null,
+            "font_size": {
+              "static": 48.0
+            },
+            "color": {
+              "static": {
+                "r": 0.9,
+                "g": 0.9,
+                "b": 0.9,
+                "a": 1.0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
