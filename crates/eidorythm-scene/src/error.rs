@@ -8,8 +8,10 @@ use serde::Serialize;
 ///
 /// [`ErrorCode::IoError`] is for callers that read the document from a file;
 /// the next group of codes comes from loading ([`crate::load_str`]), the next
-/// from semantic validation ([`crate::validate`]), and the last four from
-/// evaluating a project at a point in time (crate `eidorythm-eval`).
+/// from semantic validation ([`crate::validate`]), the next four from
+/// evaluating a project at a point in time (crate `eidorythm-eval`), and the
+/// last three from rendering an evaluated scene to an image (the `eidorythm`
+/// command-line tool).
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
@@ -78,6 +80,14 @@ pub enum ErrorCode {
     TimeOverflow,
     /// Evaluation produced a number that is NaN or infinite.
     NonFiniteResult,
+    /// An asset file the rendered scene needs is missing, cannot be read or
+    /// is too large.
+    AssetUnreadable,
+    /// An asset file was read but is not a usable image or font.
+    AssetDecodeFailed,
+    /// An evaluated scene could not be turned into an image, for example
+    /// because its text could not be shaped or the renderer failed.
+    RenderFailed,
 }
 
 impl ErrorCode {
@@ -109,6 +119,9 @@ impl ErrorCode {
         Self::TimeOutOfRange,
         Self::TimeOverflow,
         Self::NonFiniteResult,
+        Self::AssetUnreadable,
+        Self::AssetDecodeFailed,
+        Self::RenderFailed,
     ];
 
     /// The code as written in JSON output, for example `"unknown_field"`.
@@ -140,6 +153,9 @@ impl ErrorCode {
             Self::TimeOutOfRange => "time_out_of_range",
             Self::TimeOverflow => "time_overflow",
             Self::NonFiniteResult => "non_finite_result",
+            Self::AssetUnreadable => "asset_unreadable",
+            Self::AssetDecodeFailed => "asset_decode_failed",
+            Self::RenderFailed => "render_failed",
         }
     }
 }
@@ -244,9 +260,12 @@ mod tests {
             | ErrorCode::UnknownComposition
             | ErrorCode::TimeOutOfRange
             | ErrorCode::TimeOverflow
-            | ErrorCode::NonFiniteResult => {}
+            | ErrorCode::NonFiniteResult
+            | ErrorCode::AssetUnreadable
+            | ErrorCode::AssetDecodeFailed
+            | ErrorCode::RenderFailed => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 26);
+        assert_eq!(ErrorCode::ALL.len(), 29);
     }
 
     #[test]

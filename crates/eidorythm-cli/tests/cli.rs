@@ -668,3 +668,454 @@ fn inspect_time_text_lists_every_node() {
         "{text}"
     );
 }
+
+/// A node of a test project at `(x, y)` with no rotation, scaling, clip or
+/// timing, showing `content`.
+fn test_node(id: &str, x: f64, y: f64, content: &Value) -> Value {
+    json!({
+        "id": id,
+        "transform": {
+            "anchor": { "static": { "x": 0.0, "y": 0.0 } },
+            "position": { "static": { "x": x, "y": y } },
+            "scale": { "static": { "x": 1.0, "y": 1.0 } },
+            "rotation": { "static": 0.0 },
+        },
+        "opacity": { "static": 1.0 },
+        "clip": null,
+        "time_offset": "0",
+        "repeat": null,
+        "visibility": [],
+        "content": content,
+    })
+}
+
+/// A solid `rect` node content of the given size and color.
+fn rect_content(width: f64, height: f64, [r, g, b]: [f64; 3]) -> Value {
+    json!({
+        "kind": "rect",
+        "size": { "static": { "width": width, "height": height } },
+        "fill": { "static": { "r": r, "g": g, "b": b, "a": 1.0 } },
+        "stroke": null,
+    })
+}
+
+/// Writes `<dir>/project.eido` with one 2 s, 10 fps composition `main` of
+/// `width` x `height`, the given assets and nodes, checks that it validates
+/// and returns its path.
+fn write_test_project(
+    dir: &Path,
+    width: u32,
+    height: u32,
+    assets: &Value,
+    nodes: &Value,
+) -> String {
+    fs::create_dir_all(dir).unwrap();
+    let project = json!({
+        "version": 1,
+        "assets": assets,
+        "compositions": [{
+            "id": "main",
+            "width": width,
+            "height": height,
+            "frame_rate": "10",
+            "duration": "2",
+            "nodes": nodes,
+        }],
+    });
+    let path = dir.join("project.eido");
+    fs::write(&path, serde_json::to_string_pretty(&project).unwrap()).unwrap();
+    let output = run(&["validate", path.to_str().unwrap(), "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    path.display().to_string()
+}
+
+/// A valid 64 x 48 project: a dark background, a red square and a line of
+/// text in the bundled font.
+fn small_project(dir: &Path) -> String {
+    write_test_project(
+        dir,
+        64,
+        48,
+        &json!([]),
+        &json!([
+            test_node(
+                "background",
+                0.0,
+                0.0,
+                &rect_content(64.0, 48.0, [0.1, 0.1, 0.2])
+            ),
+            test_node(
+                "square",
+                8.0,
+                8.0,
+                &rect_content(16.0, 16.0, [0.9, 0.1, 0.1])
+            ),
+            test_node(
+                "label",
+                30.0,
+                20.0,
+                &json!({
+                    "kind": "text",
+                    "text": "Hi",
+                    "font": null,
+                    "font_size": { "static": 16.0 },
+                    "color": { "static": { "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 } },
+                }),
+            ),
+        ]),
+    )
+}
+
+/// The width, height, bit depth and color type from the IHDR chunk of a PNG,
+/// after checking its signature.
+fn png_header(bytes: &[u8]) -> (u32, u32, u8, u8) {
+    assert_eq!(bytes[..8], [137, 80, 78, 71, 13, 10, 26, 10], "not a PNG");
+    assert_eq!(&bytes[12..16], b"IHDR");
+    let word = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap());
+    (word(16), word(20), bytes[24], bytes[25])
+}
+
+/// Asserts a failed `frame` run writing to `output`: exit code 1 with exactly
+/// one JSON error of `code` under `--json`, one `error[code]` line on stderr
+/// and no panic in human mode, and no file at `output` either way. Returns
+/// the JSON error.
+fn assert_frame_fails(args: &[&str], output: &Path, code: &str) -> Value {
+    let mut json_args = vec!["frame"];
+    json_args.extend_from_slice(args);
+    json_args.extend_from_slice(&["--output", output.to_str().unwrap(), "--json"]);
+    let result = run(&json_args);
+    let errors = json_errors(&result, false);
+    assert_eq!(errors.len(), 1, "{args:?}: {errors:?}");
+    assert_eq!(errors[0]["code"], code, "{args:?}: {errors:?}");
+    assert!(
+        !errors[0]["message"].as_str().unwrap().is_empty(),
+        "{args:?}"
+    );
+    assert!(!output.exists(), "{args:?}: {} exists", output.display());
+
+    let text_args = &json_args[..json_args.len() - 1];
+    let result = run(text_args);
+    assert_eq!(result.status.code(), Some(1), "{args:?}: {result:?}");
+    assert_eq!(stdout(&result), "", "{args:?}");
+    assert!(!stderr(&result).contains("panicked"), "{result:?}");
+    let lines: Vec<&str> = stderr(&result).lines().collect();
+    assert_eq!(lines.len(), 1, "{args:?}: {lines:?}");
+    assert!(
+        lines[0].starts_with(&format!("error[{code}] ")),
+        "{lines:?}"
+    );
+    assert!(!output.exists(), "{args:?}: {} exists", output.display());
+    errors[0].clone()
+}
+
+#[test]
+fn frame_writes_a_png_and_reports_the_cpu_backend() {
+    let dir = scratch("frame-png");
+    let project = small_project(&dir);
+    let png = dir.join("out.png");
+    let output = run(&[
+        "frame",
+        &project,
+        "--time",
+        "1.5",
+        "--output",
+        png.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    assert!(
+        !stdout(&output).to_lowercase().contains("gpu"),
+        "{}",
+        stdout(&output)
+    );
+    assert_eq!(
+        json_stdout(&output),
+        json!({
+            "output": png.display().to_string(),
+            "composition": "main",
+            "time": "3/2",
+            "width": 64,
+            "height": 48,
+            "backend": { "name": "vello_cpu", "kind": "cpu" },
+        })
+    );
+    let bytes = fs::read(&png).unwrap();
+    // 8-bit samples of color type 6, RGBA.
+    assert_eq!(png_header(&bytes), (64, 48, 8, 6));
+    // Only the project and the PNG are left, no temporary file.
+    let entries: Vec<_> = fs::read_dir(&dir).unwrap().collect();
+    assert_eq!(entries.len(), 2, "{entries:?}");
+}
+
+#[test]
+fn frame_text_names_file_size_and_backend() {
+    let dir = scratch("frame-text");
+    let project = small_project(&dir);
+    let png = dir.join("out.png");
+    let output = run(&[
+        "frame",
+        &project,
+        "--time",
+        "0",
+        "--output",
+        png.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "wrote {} (64x48, backend vello_cpu on the CPU)\n",
+            png.display()
+        )
+    );
+    assert!(png.is_file());
+}
+
+#[test]
+fn frame_resolution_override() {
+    let dir = scratch("frame-size");
+    let project = small_project(&dir);
+    for (width, height) in [(128, 96), (20, 50), (1, 1)] {
+        let png = dir.join(format!("{width}x{height}.png"));
+        let output = run(&[
+            "frame",
+            &project,
+            "--time",
+            "1",
+            "--width",
+            &width.to_string(),
+            "--height",
+            &height.to_string(),
+            "--output",
+            png.to_str().unwrap(),
+            "--json",
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let report = json_stdout(&output);
+        assert_eq!(report["width"], width);
+        assert_eq!(report["height"], height);
+        assert_eq!(png_header(&fs::read(&png).unwrap()), (width, height, 8, 6));
+    }
+}
+
+#[test]
+fn frame_composition_option() {
+    let (file, _) = comprehensive();
+    let dir = scratch("frame-composition");
+    fs::create_dir_all(&dir).unwrap();
+    let png = dir.join("intro.png");
+    let output = run(&[
+        "frame",
+        &file,
+        "--composition",
+        "intro",
+        "--time",
+        "1",
+        "--output",
+        png.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report = json_stdout(&output);
+    assert_eq!(report["composition"], "intro");
+    assert_eq!(report["width"], 640);
+    assert_eq!(report["height"], 360);
+    assert_eq!(png_header(&fs::read(&png).unwrap()), (640, 360, 8, 6));
+
+    let error = assert_frame_fails(
+        &[&file, "--composition", "nope", "--time", "1"],
+        &dir.join("nope.png"),
+        "unknown_composition",
+    );
+    assert_eq!(error["path"], "");
+}
+
+#[test]
+fn frame_is_byte_for_byte_repeatable() {
+    let dir = scratch("frame-repeat");
+    let project = small_project(&dir);
+    let render = |name: &str| {
+        let png = dir.join(name);
+        let output = run(&[
+            "frame",
+            &project,
+            "--time",
+            "1/3",
+            "--output",
+            png.to_str().unwrap(),
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        fs::read(&png).unwrap()
+    };
+    let first = render("a.png");
+    assert_eq!(first, render("b.png"));
+    // Rendering onto an existing file replaces it, here with the same bytes.
+    assert_eq!(first, render("a.png"));
+}
+
+#[test]
+fn frame_missing_asset_is_a_structured_error() {
+    let (file, _) = comprehensive();
+    let dir = scratch("frame-missing-asset");
+    fs::create_dir_all(&dir).unwrap();
+    let error = assert_frame_fails(
+        &[&file, "--time", "1"],
+        &dir.join("main.png"),
+        "asset_unreadable",
+    );
+    let message = error["message"].as_str().unwrap();
+    let (path, index) = if message.contains("\"logo\"") {
+        ("assets/logo.png", 0)
+    } else {
+        assert!(message.contains("\"inter\""), "{message}");
+        ("fonts/Inter-Regular.ttf", 1)
+    };
+    assert!(message.contains(path), "{message}");
+    assert_eq!(error["path"], format!("/assets/{index}"));
+}
+
+#[test]
+fn frame_undecodable_asset_is_a_structured_error() {
+    let dir = scratch("frame-bad-asset");
+    let project = write_test_project(
+        &dir,
+        64,
+        48,
+        &json!([{ "id": "picture", "kind": "image", "path": "picture.png" }]),
+        &json!([test_node(
+            "photo",
+            0.0,
+            0.0,
+            &json!({
+                "kind": "image",
+                "asset": "picture",
+                "size": { "static": { "width": 32.0, "height": 32.0 } },
+            }),
+        )]),
+    );
+    fs::write(dir.join("picture.png"), b"this is not a PNG file").unwrap();
+    let error = assert_frame_fails(
+        &[&project, "--time", "0"],
+        &dir.join("out.png"),
+        "asset_decode_failed",
+    );
+    assert_eq!(error["path"], "/assets/0");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("\"picture\""), "{message}");
+    assert!(message.contains("picture.png"), "{message}");
+}
+
+#[test]
+fn frame_unwritable_output_is_an_io_error() {
+    let dir = scratch("frame-unwritable");
+    let project = small_project(&dir);
+
+    let missing_parent = dir.join("no-such-dir").join("out.png");
+    let error = assert_frame_fails(&[&project, "--time", "0"], &missing_parent, "io_error");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains(missing_parent.to_str().unwrap()),
+        "{message}"
+    );
+    assert!(!dir.join("no-such-dir").exists());
+
+    // A directory as the output is refused and left in place with its
+    // contents.
+    let directory = dir.join("taken");
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("keep.txt"), "keep").unwrap();
+    let directory_arg = directory.to_str().unwrap();
+    let output = run(&[
+        "frame",
+        &project,
+        "--time",
+        "0",
+        "--output",
+        directory_arg,
+        "--json",
+    ]);
+    let errors = json_errors(&output, false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "io_error");
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(message.contains(directory_arg), "{message}");
+    let output = run(&["frame", &project, "--time", "0", "--output", directory_arg]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert!(!stderr(&output).contains("panicked"), "{output:?}");
+    assert!(
+        stderr(&output).starts_with("error[io_error] "),
+        "{output:?}"
+    );
+    assert!(directory.is_dir());
+    assert_eq!(
+        fs::read_to_string(directory.join("keep.txt")).unwrap(),
+        "keep"
+    );
+    // No temporary file is left next to either output.
+    let mut entries: Vec<String> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    entries.sort();
+    assert_eq!(entries, ["project.eido", "taken"]);
+}
+
+#[test]
+fn frame_time_out_of_range() {
+    let dir = scratch("frame-time");
+    let project = small_project(&dir);
+    for time in ["--time=2", "--time=-1"] {
+        let error =
+            assert_frame_fails(&[&project, time], &dir.join("out.png"), "time_out_of_range");
+        assert_eq!(error["path"], "/compositions/0", "{time}");
+    }
+}
+
+#[test]
+fn frame_rejects_out_of_limit_size() {
+    let dir = scratch("frame-limit");
+    let project = small_project(&dir);
+    for [width, height] in [["8192", "8192"], ["8193", "1"], ["0", "10"]] {
+        let error = assert_frame_fails(
+            &[
+                &project, "--time", "0", "--width", width, "--height", height,
+            ],
+            &dir.join("out.png"),
+            "limit_canvas_size",
+        );
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains(&format!("{width}x{height}")), "{message}");
+    }
+}
+
+#[test]
+fn frame_rejects_bad_arguments() {
+    let dir = scratch("frame-arguments");
+    let project = small_project(&dir);
+    let png = dir.join("out.png");
+    let png = png.to_str().unwrap();
+    for args in [
+        &["frame", &project, "--output", png, "--json"][..],
+        &["frame", &project, "--time", "1", "--json"],
+        &[
+            "frame", &project, "--time", "1", "--output", png, "--width", "10",
+        ],
+        &[
+            "frame", &project, "--time", "1", "--output", png, "--height", "10",
+        ],
+        &[
+            "frame", &project, "--time", "abc", "--output", png, "--json",
+        ],
+        &["frame", &project, "--time", "1.5e3", "--output", png],
+        &["frame", "--time", "1", "--output", png],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+        assert!(!stderr(&output).contains("panicked"), "{args:?}");
+        assert!(!Path::new(png).exists(), "{args:?}");
+    }
+}

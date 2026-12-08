@@ -1,6 +1,6 @@
 [package]
 name = "eidorythm-cli"
-description = "The eidorythm command-line tool: creates, validates and describes .eido projects"
+description = "The eidorythm command-line tool: creates, validates, describes and renders .eido projects"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { workspace = true, features = ["derive"] }
 eidorythm-eval = { workspace = true }
+eidorythm-render = { workspace = true }
 eidorythm-scene = { workspace = true }
 eidorythm-time = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

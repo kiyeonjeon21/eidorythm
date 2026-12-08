@@ -296,6 +296,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 
 | Code | Reported by | Meaning |
 | --- | --- | --- |
+| `io_error` | command-line tool | A file could not be read or written, for example a missing project file, an existing file `init` would overwrite, or a `frame` output path whose directory is missing or that is a directory. |
 | `invalid_json` | loading | The input is not well-formed JSON, has trailing content, or contains a number too large for a 64-bit float. |
 | `unsupported_version` | loading | The document's `version` is missing or is not `1`. |
 | `unknown_field` | loading | An object has a member the format does not define. |
@@ -315,17 +316,21 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `absolute_asset_path` | validation | An asset path is absolute, has a drive prefix or contains a backslash. |
 | `asset_path_escapes_project` | validation | An asset path climbs above the project directory with `..`. |
 | `limit_node_count` | validation | The project has more nodes than `MAX_NODES`. |
-| `limit_canvas_size` | validation | A composition's canvas exceeds `MAX_CANVAS_DIMENSION` on a side or `MAX_CANVAS_PIXELS` in area. |
+| `limit_canvas_size` | validation and rendering | A composition's canvas, or a frame size requested from `frame`, exceeds `MAX_CANVAS_DIMENSION` on a side or `MAX_CANVAS_PIXELS` in area, or has a side of 0. |
 | `limit_frame_count` | validation | A composition has more frames than `MAX_FRAMES`. |
 | `unknown_composition` | evaluation | Evaluation was asked for a composition id that does not exist. |
 | `time_out_of_range` | evaluation | Evaluation was asked for a time below 0 or at or after the composition's duration. |
 | `time_overflow` | evaluation | An exact time computed during evaluation does not fit in 64-bit integers. |
 | `non_finite_result` | evaluation | Evaluation produced a number that is NaN or infinite. |
+| `asset_unreadable` | rendering | An image or font file the rendered scene needs is missing, cannot be read or is larger than `MAX_ASSET_BYTES` (64 MiB, in `eidorythm-render`); the path is `/assets/<index>` of that asset. |
+| `asset_decode_failed` | rendering | An asset file was read but is not a usable image or font: a PNG that does not decode or is larger than the renderer accepts, or a font that cannot be registered; the path is `/assets/<index>` of that asset. |
+| `render_failed` | rendering | An evaluated scene could not be turned into an image, for example because its text could not be shaped or the renderer failed. |
 
 The evaluation codes are returned by `evaluate` in `eidorythm-eval` (see `docs/TEMPORAL_MODEL.md`), never by loading or validation.
 Evaluating a project that was not validated can also return `dangling_composition_reference`, `composition_cycle`, `empty_keyframes` or `limit_nesting_depth`.
 
-One more code, `io_error`, is not part of `ErrorCode`: the `eidorythm` command-line tool (crate `eidorythm-cli`) reports it in the same diagnostic shape when it cannot read a project file.
+The `eidorythm` command-line tool (crate `eidorythm-cli`) reports `io_error` when it cannot read or write a file.
+The rendering codes come from its `frame` command, which loads the assets of the evaluated scene and renders it; loading and validation never return them.
 
 ## Resource limits
 
