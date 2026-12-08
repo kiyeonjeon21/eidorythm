@@ -203,7 +203,15 @@ impl<'a> Validator<'a> {
         }
         let duration = composition.duration.as_rational();
         if duration.is_positive() {
-            match composition.frame_count() {
+            let frames = duration
+                .checked_mul(composition.frame_rate.as_rational())
+                .ok()
+                .and_then(|frames| {
+                    let whole = frames.numer().div_euclid(frames.denom());
+                    let partial = i64::from(frames.numer().rem_euclid(frames.denom()) != 0);
+                    u64::try_from(whole.checked_add(partial)?).ok()
+                });
+            match frames {
                 Some(frames) if frames <= MAX_FRAMES => {}
                 Some(frames) => self.report(
                     ErrorCode::LimitFrameCount,
