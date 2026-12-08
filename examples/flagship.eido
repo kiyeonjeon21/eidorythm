@@ -89,7 +89,7 @@
           "opacity": {
             "keyframes": [
               {
-                "time": "13/5",
+                "time": "77/30",
                 "value": 1.0,
                 "easing": {
                   "cubic_bezier": {
@@ -101,7 +101,7 @@
                 }
               },
               {
-                "time": "3",
+                "time": "89/30",
                 "value": 0.0,
                 "easing": "linear"
               }
@@ -1040,7 +1040,7 @@
           "opacity": {
             "keyframes": [
               {
-                "time": "18/5",
+                "time": "107/30",
                 "value": 1.0,
                 "easing": {
                   "cubic_bezier": {
@@ -1052,7 +1052,7 @@
                 }
               },
               {
-                "time": "4",
+                "time": "119/30",
                 "value": 0.0,
                 "easing": "linear"
               }

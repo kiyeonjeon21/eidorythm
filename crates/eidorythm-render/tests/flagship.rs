@@ -5,8 +5,9 @@
 //! text is set in the bundled semibold Inter with tightened spacing and the
 //! eyebrow is tracked out, the chart bars are clipped groups whose rounded
 //! fill rises from the baseline, the axis has a `0` label, the end card shows
-//! the tagline and keeps a subtle motion going until the last frame. No GPU
-//! is used.
+//! the tagline and keeps a subtle motion going until the last frame, and every
+//! scene that leaves before the end has faded out by its last visible frame.
+//! No GPU is used.
 
 use std::collections::HashSet;
 use std::fs;
@@ -19,7 +20,7 @@ use eidorythm_scene::{
     Animatable, FontWeight, Node, NodeContent, Project, Text, load_and_validate,
     to_canonical_string,
 };
-use eidorythm_time::{Duration, Timestamp};
+use eidorythm_time::{Duration, FrameRate, Timestamp};
 
 /// The id of the flagship's only composition.
 const COMPOSITION: &str = "flagship";
@@ -45,6 +46,10 @@ const DISPLAY_TEXT: [&str; 4] = ["intro_title_1", "intro_title_2", "chart_title"
 /// The first frame of the end card checked for motion (7.5 s) and the last
 /// frame of the piece (299/30 s).
 const END_CARD_FRAMES: (i64, i64) = (225, 299);
+
+/// The highest accumulated opacity a node may have on the last frame before
+/// it is hidden, so that it does not vanish in one frame.
+const FADED_OUT: f64 = 0.005;
 
 /// The size the frames are compared at, a quarter of the canvas.
 const SMALL: (u32, u32) = (480, 270);
@@ -185,6 +190,69 @@ fn bar_heights(project: &Project, seconds: &str) -> Vec<f64> {
             }
         })
         .collect()
+}
+
+/// A visibility interval that ends before the composition does, with the
+/// node it belongs to and the time of the last frame inside it.
+struct Exit<'a> {
+    node: &'a Node,
+    end: Timestamp,
+    last_frame: Timestamp,
+}
+
+/// Every visibility interval in `nodes` and below them that ends before
+/// `duration`, with its end and the start of the last frame of `frame_rate`
+/// strictly inside it, both on the composition timeline. `offset` is where
+/// the local timeline of `nodes`' parent starts on the composition timeline:
+/// a node's intervals are on its parent's timeline.
+fn exits<'a>(
+    nodes: &'a [Node],
+    offset: Duration,
+    frame_rate: FrameRate,
+    duration: Duration,
+    out: &mut Vec<Exit<'a>>,
+) {
+    let composition_end = Timestamp::ZERO.checked_add(duration).unwrap();
+    for node in nodes {
+        for interval in &node.visibility {
+            let start = interval.start.checked_add(offset).unwrap();
+            let end = interval.end.checked_add(offset).unwrap();
+            if end >= composition_end {
+                continue;
+            }
+            let frame = frame_rate.frame_index(end).unwrap();
+            let mut last_frame = frame_rate.time_of_frame(frame).unwrap();
+            if last_frame == end {
+                last_frame = frame_rate.time_of_frame(frame - 1).unwrap();
+            }
+            if last_frame >= start {
+                out.push(Exit {
+                    node,
+                    end,
+                    last_frame,
+                });
+            }
+        }
+        if let NodeContent::Group(group) = &node.content {
+            // A repeat makes the child timeline map back to many composition
+            // times, so an interval end below it has no single exit frame.
+            assert!(
+                node.repeat.is_none() || !has_visibility(&group.children),
+                "{} repeats and holds nodes with visibility intervals",
+                node.id
+            );
+            let offset = offset.checked_add(node.time_offset).unwrap();
+            exits(&group.children, offset, frame_rate, duration, out);
+        }
+    }
+}
+
+/// Whether any of `nodes` or the nodes below them has a visibility interval.
+fn has_visibility(nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| {
+        !node.visibility.is_empty()
+            || matches!(&node.content, NodeContent::Group(group) if has_visibility(&group.children))
+    })
 }
 
 /// What can change between two evaluations of a node, apart from its local
@@ -476,6 +544,41 @@ fn flagship_end_card_motion_is_subtle() {
             let (x0, y0) = to_canvas(evaluated(&settled, id), 0.0, 0.0);
             let moved = (x - x0).hypot(y - y0);
             assert!(moved <= 8.0, "{id} moves {moved} px by frame {frame}");
+        }
+    }
+}
+
+#[test]
+fn flagship_outgoing_fades_reach_zero_before_their_interval_ends() {
+    let project = project();
+    let composition = &project.compositions[0];
+    let mut found = Vec::new();
+    exits(
+        &composition.nodes,
+        Duration::ZERO,
+        composition.frame_rate,
+        composition.duration,
+        &mut found,
+    );
+    assert!(
+        found.len() >= 2,
+        "expected at least two visibility intervals ending before the composition does, found {}",
+        found.len()
+    );
+    for exit in &found {
+        let scene = scene_at(&project, exit.last_frame);
+        let mut ids = Vec::new();
+        subtree_ids(exit.node, &mut ids);
+        for id in &ids {
+            let node = evaluated(&scene, id);
+            assert!(
+                !node.visible || node.opacity <= FADED_OUT,
+                "{id} is visible at opacity {} at {} s, the last frame before {} hides at {} s",
+                node.opacity,
+                exit.last_frame,
+                exit.node.id,
+                exit.end
+            );
         }
     }
 }
