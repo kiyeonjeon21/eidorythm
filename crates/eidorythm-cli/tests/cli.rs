@@ -1086,41 +1086,18 @@ fn frame_undecodable_asset_is_a_structured_error() {
 }
 
 #[test]
-fn frame_creates_missing_output_directories() {
-    let dir = scratch("frame-nested");
-    let project = small_project(&dir);
-    let png = dir.join("out").join("nested").join("frame.png");
-    let output = run(&[
-        "frame",
-        "--backend",
-        "cpu",
-        &project,
-        "--time",
-        "0",
-        "--output",
-        png.to_str().unwrap(),
-    ]);
-    assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert_eq!(stderr(&output), "");
-    let bytes = fs::read(&png).unwrap();
-    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "not a PNG file");
-    assert_eq!(entry_names(png.parent().unwrap()), ["frame.png"]);
-}
-
-#[test]
 fn frame_unwritable_output_is_an_io_error() {
     let dir = scratch("frame-unwritable");
     let project = small_project(&dir);
 
-    // A regular file where a directory above the output belongs cannot be
-    // made a directory; it is left as it was.
-    let blocker = dir.join("not-a-dir");
-    fs::write(&blocker, "keep").unwrap();
-    let under_file = blocker.join("out.png");
-    let error = assert_frame_fails(&[&project, "--time", "0"], &under_file, "io_error");
+    let missing_parent = dir.join("no-such-dir").join("out.png");
+    let error = assert_frame_fails(&[&project, "--time", "0"], &missing_parent, "io_error");
     let message = error["message"].as_str().unwrap();
-    assert!(message.contains(blocker.to_str().unwrap()), "{message}");
-    assert_eq!(fs::read_to_string(&blocker).unwrap(), "keep");
+    assert!(
+        message.contains(missing_parent.to_str().unwrap()),
+        "{message}"
+    );
+    assert!(!dir.join("no-such-dir").exists());
 
     // A directory as the output is refused and left in place with its
     // contents.
@@ -1172,7 +1149,7 @@ fn frame_unwritable_output_is_an_io_error() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     entries.sort();
-    assert_eq!(entries, ["not-a-dir", "project.eido", "taken"]);
+    assert_eq!(entries, ["project.eido", "taken"]);
 }
 
 #[test]
@@ -1788,22 +1765,6 @@ fn render_mp4_with_ffmpeg() {
     let bytes = fs::read(&video).unwrap();
     assert_eq!(&bytes[4..8], b"ftyp", "not an MP4 file");
     assert_eq!(entry_names(&dir), ["out.mp4", "project.eido"]);
-}
-
-#[test]
-fn render_mp4_creates_missing_output_directories() {
-    if ffmpeg_on_path().is_none() {
-        eprintln!("SKIPPED render_mp4_creates_missing_output_directories: no ffmpeg on PATH");
-        return;
-    }
-    let dir = scratch("render-mp4-nested");
-    let project = small_project(&dir);
-    let video = dir.join("out").join("nested").join("video.mp4");
-    let report = render_report(&render_json(&project, &[], &video));
-    assert_eq!(report["format"], "mp4", "{report}");
-    let bytes = fs::read(&video).unwrap();
-    assert_eq!(&bytes[4..8], b"ftyp", "not an MP4 file");
-    assert_eq!(entry_names(video.parent().unwrap()), ["video.mp4"]);
 }
 
 /// The small `benchmark` workload of the tests: two frames at 320x180.

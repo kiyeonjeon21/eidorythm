@@ -105,7 +105,7 @@ Use a release build, `cargo run --release`, for full renders and for `benchmark`
 `frame` takes these options:
 
 - `--time <t>`: the time to render, required.
-- `--output <png>`: the PNG file to write, required; missing directories above it are created.
+- `--output <png>`: the PNG file to write, required; its directory must exist.
 - `--composition <id>`: the composition to render, by default the first one; it is rendered at its own canvas size.
 - `--width <px>` and `--height <px>`: the size of the image, given together; the canvas is scaled to fit, and each side may be 1 to 8192 pixels with at most 16777216 pixels in total.
 - `--backend auto|gpu|cpu`: the backend that renders, `auto` by default (see [Backends](#backends)).
@@ -169,7 +169,7 @@ An MP4 video is encoded like this (the reasons are in [ADR 0003](adr/0003-mp4-ex
 - Frames are piped to FFmpeg one at a time, so only one rendered frame is held in memory, however long the video.
 - FFmpeg writes to a hidden temporary file beside the output, `.<name>.<pid>.tmp`, which is renamed onto the output only after FFmpeg exits with status 0.
   On any failure the temporary file is removed and an existing file at the output path is left as it was, so a failed or interrupted encode never leaves a file at the output path.
-- Missing directories above the output are created before FFmpeg starts.
+- The output's directory must exist; otherwise FFmpeg cannot create its temporary file, and the render fails with `ffmpeg_failed`.
 - FFmpeg is looked up only on `PATH`, as the first directory there holding an executable `ffmpeg`; it is never downloaded or searched for anywhere else.
   Without it, an MP4 render fails with `ffmpeg_not_found` before anything is rendered and writes nothing, while a PNG sequence still works.
 
@@ -325,7 +325,7 @@ A negative time is written with an equals sign, as in `--time=-1`, so that it is
 A time that cannot be parsed is a bad argument.
 
 The CLI exits 0 on success, 1 when the project is invalid, a file cannot be read or written, the evaluation fails (an unknown composition, or a time below 0 or at or after the composition's duration), or rendering or export fails, and 2 for bad arguments.
-`frame` and `render` also exit 1 when an image or font file a frame needs is missing or unreadable (`asset_unreadable`), when such a file does not decode (`asset_decode_failed`), when the requested size is outside the renderer limits (`limit_canvas_size`), when the scene cannot be rendered (`render_failed`), when `--backend gpu` cannot be used (`backend_unavailable`), and when a file or directory cannot be written (`io_error`), for example because a regular file stands where a directory above the output belongs.
+`frame` and `render` also exit 1 when an image or font file a frame needs is missing or unreadable (`asset_unreadable`), when such a file does not decode (`asset_decode_failed`), when the requested size is outside the renderer limits (`limit_canvas_size`), when the scene cannot be rendered (`render_failed`), when `--backend gpu` cannot be used (`backend_unavailable`), and when a file cannot be written (`io_error`), for example because the output directory of `frame` does not exist.
 `render` also exits 1 when MP4 output is asked for and no `ffmpeg` is on `PATH` (`ffmpeg_not_found`), when FFmpeg cannot be started, stops accepting frames or exits with a failure status (`ffmpeg_failed`), for an odd MP4 size (`value_out_of_range`), for an empty frame range, a range that ends after the composition's last frame, or a duration that is not positive or is longer than the composition (`time_out_of_range`), and for more than 216000 frames (`limit_frame_count`).
 A time outside the composition is `time_out_of_range` and an unknown composition id is `unknown_composition`.
 `patch` also exits 1 when the edits file cannot be read (`io_error`), is not JSON (`invalid_json`) or is not an edit batch (`invalid_edit`), when an operation cannot apply (such as `unknown_node`, `unknown_property`, `unknown_keyframe`, `wrong_node_kind`, `invalid_value` or `invalid_target`) or would leave the project invalid (with the validation code), and when the batch was written against another revision (`revision_conflict`); every error of an operation has the path `/operations/<index>`.

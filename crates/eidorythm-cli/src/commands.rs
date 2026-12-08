@@ -38,22 +38,6 @@ fn base_dir(file: &Path) -> &Path {
     file.parent().unwrap_or_else(|| Path::new(""))
 }
 
-/// Creates the missing directories above the output file `output`, as
-/// `render` creates the directory of a PNG sequence.
-fn create_parent_dir(output: &Path) -> Result<(), Vec<Diagnostic>> {
-    match output.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => {
-            fs::create_dir_all(parent).map_err(|err| {
-                vec![io_error(format!(
-                    "cannot create the directory {}: {err}",
-                    parent.display()
-                ))]
-            })
-        }
-        _ => Ok(()),
-    }
-}
-
 /// The output of `init`.
 #[derive(Debug, Serialize)]
 pub struct Created {
@@ -626,8 +610,7 @@ impl Output for Frame {
 /// to its canvas size; a size outside the renderer limits is
 /// [`ErrorCode::LimitCanvasSize`] before a backend is selected, so it never
 /// reaches the GPU. Asset files are resolved against the directory of
-/// `file`. Missing directories above `output` are created once the frame is
-/// rendered. The PNG is written to a temporary file next to `output` and
+/// `file`. The PNG is written to a temporary file next to `output` and
 /// renamed onto it, so a failure leaves `output` as it was.
 pub fn frame(
     file: &Path,
@@ -649,7 +632,6 @@ pub fn frame(
         &mut backend,
     )
     .map_err(|err| vec![err])?;
-    create_parent_dir(output)?;
     write_png_file(output, &image).map_err(|err| vec![err])?;
     Ok(Frame {
         output: output.display().to_string(),
@@ -703,9 +685,8 @@ impl Output for Render {
 /// Everything that can be checked up front is checked before anything is
 /// written or any GPU work starts: the project, the size, frame rate and
 /// range in `options`, an even size and FFmpeg on `PATH` for MP4 output, and
-/// only then the backend `choice` selects. Missing directories above an MP4
-/// file are created, as is the directory of a PNG sequence. With
-/// `show_progress` a progress line on stderr is updated after every frame.
+/// only then the backend `choice` selects. With `show_progress` a progress
+/// line on stderr is updated after every frame.
 pub fn render(
     file: &Path,
     options: &ExportOptions,
@@ -734,18 +715,15 @@ pub fn render(
         }
     };
     let exported = match &ffmpeg {
-        Some(ffmpeg) => {
-            create_parent_dir(output)?;
-            export_mp4(
-                &project,
-                base_dir,
-                &plan,
-                &mut backend,
-                ffmpeg,
-                output,
-                progress,
-            )
-        }
+        Some(ffmpeg) => export_mp4(
+            &project,
+            base_dir,
+            &plan,
+            &mut backend,
+            ffmpeg,
+            output,
+            progress,
+        ),
         None => export_png_sequence(&project, base_dir, &plan, &mut backend, output, progress),
     };
     if line_open.get() {

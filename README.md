@@ -44,13 +44,15 @@ From the root of a clone of this repository:
 
 ```sh
 cargo run --release -p eidorythm-cli -- validate examples/flagship.eido
+mkdir -p out
 cargo run --release -p eidorythm-cli -- frame examples/flagship.eido --time 6 --backend cpu --output out/flagship.png
 cargo run --release -p eidorythm-cli -- render examples/flagship.eido --frames 0..30 --backend cpu --output out/frames
 ```
 
 - The first command builds the tool on first use and prints `examples/flagship.eido: valid`.
-- The second writes the flagship at 6 seconds as a 1920 by 1080 PNG to `out/flagship.png`, creating `out/` if it is missing, and prints `wrote out/flagship.png (1920x1080, backend vello_cpu on the CPU)`.
-- The third writes the first 30 frames, the first second, as `out/frames/frame_000000.png` to `out/frames/frame_000029.png`.
+- The second creates `out/`, because `frame` writes only into an existing directory.
+- The third writes the flagship at 6 seconds as a 1920 by 1080 PNG to `out/flagship.png` and prints `wrote out/flagship.png (1920x1080, backend vello_cpu on the CPU)`.
+- The fourth writes the first 30 frames, the first second, as `out/frames/frame_000000.png` to `out/frames/frame_000029.png`.
 
 With FFmpeg installed and on `PATH`, the whole 10 second piece renders to an H.264 MP4 of 300 frames:
 

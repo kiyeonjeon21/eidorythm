@@ -141,8 +141,7 @@ enum Command {
         /// a fraction (`5/2`) or a decimal (`2.5`).
         #[arg(long)]
         time: Timestamp,
-        /// The PNG file to write; an existing file is replaced and missing
-        /// directories above it are created.
+        /// The PNG file to write; an existing file is replaced.
         #[arg(long)]
         output: PathBuf,
         /// The id of the composition to render; defaults to the first one.
@@ -176,9 +175,8 @@ enum Command {
     Render {
         /// The `.eido` file to render.
         file: PathBuf,
-        /// The MP4 file or PNG directory to write, created with any missing
-        /// directories above it. An existing MP4 file is replaced only once
-        /// encoding succeeded.
+        /// The MP4 file or PNG directory to write. An existing MP4 file is
+        /// replaced only once encoding succeeded.
         #[arg(long)]
         output: PathBuf,
         /// The id of the composition to render; defaults to the first one.
