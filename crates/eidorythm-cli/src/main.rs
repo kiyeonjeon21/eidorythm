@@ -9,18 +9,23 @@
 //! Exit codes: 0 on success, 1 for an invalid project, a file that cannot be
 //! read or written, a project that cannot be evaluated at the requested time,
 //! an asset file that is missing or does not decode, a frame size outside the
-//! renderer limits, or a scene that cannot be rendered, 2 for bad arguments.
+//! renderer limits, a frame range outside the composition, a scene that
+//! cannot be rendered, a GPU backend that was asked for and is unavailable,
+//! or an MP4 output without FFmpeg or that FFmpeg fails to encode, 2 for bad
+//! arguments. `doctor` always exits 0.
 
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod commands;
 mod report;
 
+use std::io::{self, IsTerminal};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
-use eidorythm_time::Timestamp;
+use clap::{Parser, Subcommand, ValueEnum};
+use eidorythm_sdk::{BackendChoice, ExportOptions, ExportRange};
+use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 
 use crate::report::FailureForm;
 
@@ -86,9 +91,10 @@ enum Command {
     },
     /// Renders one moment of a composition to a PNG file.
     ///
-    /// Renders on the CPU backend at the composition's canvas size unless
-    /// `--width` and `--height` are given. The PNG is written only when
-    /// rendering succeeds, so a failed command leaves no output file.
+    /// Renders at the composition's canvas size unless `--width` and
+    /// `--height` are given, on the backend `--backend` selects, and reports
+    /// the backend that rendered. The PNG is written only when rendering
+    /// succeeds, so a failed command leaves no output file.
     Frame {
         /// The `.eido` file to render.
         file: PathBuf,
@@ -110,13 +116,116 @@ enum Command {
         /// Requires `--width`.
         #[arg(long, requires = "width")]
         height: Option<u32>,
+        /// The backend that renders: `gpu`, `cpu`, or `auto` for the GPU when
+        /// one is usable and the CPU otherwise. An explicit `gpu` without a
+        /// usable GPU is an error.
+        #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
+        backend: BackendArg,
         /// Prints the written file, size, time and backend as one JSON
         /// document on stdout.
         #[arg(long)]
         json: bool,
     },
+    /// Renders frames of a composition to an MP4 video or a PNG sequence.
+    ///
+    /// An output path ending in `.mp4` is an H.264 MP4 video, encoded by the
+    /// `ffmpeg` program on PATH; any other path is a directory of
+    /// `frame_NNNNNN.png` files, named by frame index, which needs no FFmpeg.
+    /// Frame `k` shows the composition at exactly `k / fps` seconds. Every
+    /// option is checked before anything is written.
+    Render {
+        /// The `.eido` file to render.
+        file: PathBuf,
+        /// The MP4 file or PNG directory to write. An existing MP4 file is
+        /// replaced only once encoding succeeded.
+        #[arg(long)]
+        output: PathBuf,
+        /// The id of the composition to render; defaults to the first one.
+        #[arg(long)]
+        composition: Option<String>,
+        /// The width of every frame in pixels; the canvas is scaled to fit.
+        /// Requires `--height`. MP4 output needs an even width.
+        #[arg(long, requires = "height")]
+        width: Option<u32>,
+        /// The height of every frame in pixels; the canvas is scaled to fit.
+        /// Requires `--width`. MP4 output needs an even height.
+        #[arg(long, requires = "width")]
+        height: Option<u32>,
+        /// The output frame rate, written as an integer (`60`), a fraction
+        /// (`30000/1001`) or a decimal; defaults to the composition's.
+        #[arg(long, value_parser = parse_frame_rate)]
+        fps: Option<FrameRate>,
+        /// Renders the frames that start before this many seconds from the
+        /// start of the composition, instead of all of it.
+        #[arg(long)]
+        duration: Option<Duration>,
+        /// Renders the frames `START..END`, from START up to but not
+        /// including END, counted at the output frame rate.
+        #[arg(long, value_name = "START..END", value_parser = parse_frames, conflicts_with = "duration")]
+        frames: Option<ExportRange>,
+        /// The backend that renders: `gpu`, `cpu`, or `auto` for the GPU when
+        /// one is usable and the CPU otherwise. An explicit `gpu` without a
+        /// usable GPU is an error.
+        #[arg(long, value_enum, default_value_t = BackendArg::Auto)]
+        backend: BackendArg,
+        /// Prints the output, format, size, frame rate, frame count and
+        /// backend as one JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Reports what this machine and build can render with: the GPU adapter,
+    /// the selected and CPU backends, FFmpeg and the canvas limits.
+    Doctor {
+        /// Prints the report as one JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
     /// Prints the JSON Schema of the `.eido` format.
     Schema,
+}
+
+/// The `--backend` values.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum BackendArg {
+    /// The GPU when one is usable, the CPU otherwise.
+    Auto,
+    /// The GPU, or an error.
+    Gpu,
+    /// The CPU.
+    Cpu,
+}
+
+impl From<BackendArg> for BackendChoice {
+    fn from(arg: BackendArg) -> Self {
+        match arg {
+            BackendArg::Auto => Self::Auto,
+            BackendArg::Gpu => Self::Gpu,
+            BackendArg::Cpu => Self::Cpu,
+        }
+    }
+}
+
+/// Parses `--fps`: a positive rational number of frames per second.
+fn parse_frame_rate(value: &str) -> Result<FrameRate, String> {
+    let rate: Rational = value.parse().map_err(|err| format!("{err}"))?;
+    FrameRate::from_rational(rate).map_err(|err| format!("{err}"))
+}
+
+/// Parses `--frames START..END` into a frame range. An empty range parses;
+/// the render reports it.
+fn parse_frames(value: &str) -> Result<ExportRange, String> {
+    let malformed = || format!("{value:?} is not a frame range START..END, such as 0..30");
+    let (start, end) = value.split_once("..").ok_or_else(malformed)?;
+    let index = |text: &str| {
+        if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(malformed());
+        }
+        text.parse::<u64>().map_err(|_| malformed())
+    };
+    Ok(ExportRange::Frames {
+        start: index(start)?,
+        end: index(end)?,
+    })
 }
 
 fn main() -> ExitCode {
@@ -153,6 +262,7 @@ fn main() -> ExitCode {
             composition,
             width,
             height,
+            backend,
             json,
         } => report::report(
             &commands::frame(
@@ -160,8 +270,45 @@ fn main() -> ExitCode {
                 composition.as_deref(),
                 time,
                 width.zip(height),
+                backend.into(),
                 &output,
             ),
+            json,
+            FailureForm::Errors,
+        ),
+        Command::Render {
+            file,
+            output,
+            composition,
+            width,
+            height,
+            fps,
+            duration,
+            frames,
+            backend,
+            json,
+        } => {
+            let options = ExportOptions {
+                composition,
+                size: width.zip(height),
+                frame_rate: fps,
+                range: match (duration, frames) {
+                    (Some(duration), _) => ExportRange::Duration(duration),
+                    (None, Some(frames)) => frames,
+                    (None, None) => ExportRange::Whole,
+                },
+            };
+            // Progress is for a person watching a terminal: never in JSON
+            // mode, and never into a pipe or file.
+            let show_progress = !json && io::stderr().is_terminal();
+            report::report(
+                &commands::render(&file, &options, backend.into(), &output, show_progress),
+                json,
+                FailureForm::Errors,
+            )
+        }
+        Command::Doctor { json } => report::report(
+            &Ok::<_, Vec<_>>(commands::doctor()),
             json,
             FailureForm::Errors,
         ),

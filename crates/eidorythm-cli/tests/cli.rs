@@ -1,5 +1,6 @@
 //! End-to-end tests of the `eidorythm` binary.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -28,8 +29,34 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
+/// Runs the binary with `args`.
+///
+/// A `frame` or `render` run must ask for the CPU backend, so the default
+/// tests never open a GPU device even in a build with the `gpu` feature.
 fn run(args: &[&str]) -> Output {
+    assert_cpu_backend(args);
     Command::new(BIN).args(args).output().unwrap()
+}
+
+/// Runs the binary with `args` and the child's `PATH` set to `path`, under
+/// the same CPU-only rule as [`run`].
+fn run_with_path(args: &[&str], path: &OsStr) -> Output {
+    assert_cpu_backend(args);
+    Command::new(BIN)
+        .args(args)
+        .env("PATH", path)
+        .output()
+        .unwrap()
+}
+
+/// Asserts that a `frame` or `render` run passes `--backend cpu`.
+fn assert_cpu_backend(args: &[&str]) {
+    if matches!(args.first(), Some(&("frame" | "render"))) {
+        assert!(
+            args.windows(2).any(|pair| pair == ["--backend", "cpu"]),
+            "a default test must render with --backend cpu: {args:?}"
+        );
+    }
 }
 
 fn stdout(output: &Output) -> &str {
@@ -800,7 +827,7 @@ fn png_header(bytes: &[u8]) -> (u32, u32, u8, u8) {
 /// and no panic in human mode, and no file at `output` either way. Returns
 /// the JSON error.
 fn assert_frame_fails(args: &[&str], output: &Path, code: &str) -> Value {
-    let mut json_args = vec!["frame"];
+    let mut json_args = vec!["frame", "--backend", "cpu"];
     json_args.extend_from_slice(args);
     json_args.extend_from_slice(&["--output", output.to_str().unwrap(), "--json"]);
     let result = run(&json_args);
@@ -835,6 +862,8 @@ fn frame_writes_a_png_and_reports_the_cpu_backend() {
     let png = dir.join("out.png");
     let output = run(&[
         "frame",
+        "--backend",
+        "cpu",
         &project,
         "--time",
         "1.5",
@@ -875,6 +904,8 @@ fn frame_text_names_file_size_and_backend() {
     let png = dir.join("out.png");
     let output = run(&[
         "frame",
+        "--backend",
+        "cpu",
         &project,
         "--time",
         "0",
@@ -901,6 +932,8 @@ fn frame_resolution_override() {
         let png = dir.join(format!("{width}x{height}.png"));
         let output = run(&[
             "frame",
+            "--backend",
+            "cpu",
             &project,
             "--time",
             "1",
@@ -928,6 +961,8 @@ fn frame_composition_option() {
     let png = dir.join("intro.png");
     let output = run(&[
         "frame",
+        "--backend",
+        "cpu",
         &file,
         "--composition",
         "intro",
@@ -960,6 +995,8 @@ fn frame_is_byte_for_byte_repeatable() {
         let png = dir.join(name);
         let output = run(&[
             "frame",
+            "--backend",
+            "cpu",
             &project,
             "--time",
             "1/3",
@@ -1049,6 +1086,8 @@ fn frame_unwritable_output_is_an_io_error() {
     let directory_arg = directory.to_str().unwrap();
     let output = run(&[
         "frame",
+        "--backend",
+        "cpu",
         &project,
         "--time",
         "0",
@@ -1061,7 +1100,16 @@ fn frame_unwritable_output_is_an_io_error() {
     assert_eq!(errors[0]["code"], "io_error");
     let message = errors[0]["message"].as_str().unwrap();
     assert!(message.contains(directory_arg), "{message}");
-    let output = run(&["frame", &project, "--time", "0", "--output", directory_arg]);
+    let output = run(&[
+        "frame",
+        &project,
+        "--backend",
+        "cpu",
+        "--time",
+        "0",
+        "--output",
+        directory_arg,
+    ]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(stdout(&output), "");
     assert!(!stderr(&output).contains("panicked"), "{output:?}");
@@ -1118,19 +1166,70 @@ fn frame_rejects_bad_arguments() {
     let png = dir.join("out.png");
     let png = png.to_str().unwrap();
     for args in [
-        &["frame", &project, "--output", png, "--json"][..],
-        &["frame", &project, "--time", "1", "--json"],
         &[
-            "frame", &project, "--time", "1", "--output", png, "--width", "10",
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--output",
+            png,
+            "--json",
+        ][..],
+        &[
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--time",
+            "1",
+            "--json",
         ],
         &[
-            "frame", &project, "--time", "1", "--output", png, "--height", "10",
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--time",
+            "1",
+            "--output",
+            png,
+            "--width",
+            "10",
         ],
         &[
-            "frame", &project, "--time", "abc", "--output", png, "--json",
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--time",
+            "1",
+            "--output",
+            png,
+            "--height",
+            "10",
         ],
-        &["frame", &project, "--time", "1.5e3", "--output", png],
-        &["frame", "--time", "1", "--output", png],
+        &[
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--time",
+            "abc",
+            "--output",
+            png,
+            "--json",
+        ],
+        &[
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--time",
+            "1.5e3",
+            "--output",
+            png,
+        ],
+        &["frame", "--backend", "cpu", "--time", "1", "--output", png],
     ] {
         let output = run(args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
@@ -1155,6 +1254,8 @@ fn frame_flagship_reports_size_time_and_backend() {
     let png = dir.join("flagship.png");
     let output = run(&[
         "frame",
+        "--backend",
+        "cpu",
         &flagship(),
         "--time",
         "2.5",
@@ -1196,4 +1297,596 @@ fn frame_flagship_time_out_of_range() {
         let error = assert_frame_fails(&args, &dir.join("out.png"), "time_out_of_range");
         assert_eq!(error["path"], "/compositions/0", "{time:?}");
     }
+}
+
+/// The sorted names of the entries of `dir`.
+fn entry_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The file names a PNG sequence of the frames `range` has.
+fn sequence_names(range: std::ops::Range<u64>) -> Vec<String> {
+    range.map(|index| format!("frame_{index:06}.png")).collect()
+}
+
+/// Runs `render <project> --backend cpu <args> --output <output> --json`.
+fn render_json(project: &str, args: &[&str], output: &Path) -> Output {
+    let mut all = vec!["render", project, "--backend", "cpu"];
+    all.extend_from_slice(args);
+    all.extend_from_slice(&["--output", output.to_str().unwrap(), "--json"]);
+    run(&all)
+}
+
+/// Asserts a successful `--json` render and returns its report.
+fn render_report(output: &Output) -> Value {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(output), "", "a successful render prints no progress");
+    json_stdout(output)
+}
+
+/// Asserts a `render` with `args` writing to `output` fails with exactly one
+/// error of `code`, as JSON and as one `error[code]` line, and writes no
+/// file or directory at `output`. Returns the JSON error.
+fn assert_render_fails(project: &str, args: &[&str], output: &Path, code: &str) -> Value {
+    let result = render_json(project, args, output);
+    let errors = json_errors(&result, false);
+    assert_eq!(errors.len(), 1, "{args:?}: {errors:?}");
+    assert_eq!(errors[0]["code"], code, "{args:?}: {errors:?}");
+    assert!(!output.exists(), "{args:?}: {} exists", output.display());
+
+    let mut text_args = vec!["render", project, "--backend", "cpu"];
+    text_args.extend_from_slice(args);
+    text_args.extend_from_slice(&["--output", output.to_str().unwrap()]);
+    let result = run(&text_args);
+    assert_eq!(result.status.code(), Some(1), "{args:?}: {result:?}");
+    assert_eq!(stdout(&result), "", "{args:?}");
+    let lines: Vec<&str> = stderr(&result).lines().collect();
+    assert_eq!(lines.len(), 1, "{args:?}: {lines:?}");
+    assert!(
+        lines[0].starts_with(&format!("error[{code}] ")),
+        "{lines:?}"
+    );
+    assert!(!output.exists(), "{args:?}: {} exists", output.display());
+    errors[0].clone()
+}
+
+#[test]
+fn render_writes_a_png_sequence() {
+    let dir = scratch("render-sequence");
+    let project = small_project(&dir);
+    let sequence = dir.join("seq");
+    let report = render_report(&render_json(&project, &[], &sequence));
+    // The project lasts 2 s at 10 fps.
+    assert_eq!(
+        report,
+        json!({
+            "output": sequence.display().to_string(),
+            "format": "png_sequence",
+            "composition": "main",
+            "width": 64,
+            "height": 48,
+            "frame_rate": "10",
+            "frame_count": 20,
+            "backend": { "name": "vello_cpu", "kind": "cpu" },
+        })
+    );
+    assert_eq!(entry_names(&sequence), sequence_names(0..20));
+    for name in entry_names(&sequence) {
+        let bytes = fs::read(sequence.join(&name)).unwrap();
+        assert_eq!(png_header(&bytes), (64, 48, 8, 6), "{name}");
+    }
+    assert_ne!(
+        fs::read(sequence.join("frame_000000.png")).unwrap(),
+        Vec::<u8>::new()
+    );
+
+    let text = dir.join("seq-text");
+    let output = run(&[
+        "render",
+        &project,
+        "--backend",
+        "cpu",
+        "--frames",
+        "0..1",
+        "--output",
+        text.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "wrote {} (1 frame, 64x48, 10 fps, backend vello_cpu on the CPU)\n",
+            text.display()
+        )
+    );
+    assert_eq!(entry_names(&text), sequence_names(0..1));
+}
+
+#[test]
+fn render_text_counts_frames() {
+    let dir = scratch("render-text");
+    let project = small_project(&dir);
+    let sequence = dir.join("seq");
+    let output = run(&[
+        "render",
+        &project,
+        "--backend",
+        "cpu",
+        "--duration",
+        "0.5",
+        "--output",
+        sequence.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "wrote {} (5 frames, 64x48, 10 fps, backend vello_cpu on the CPU)\n",
+            sequence.display()
+        )
+    );
+}
+
+#[test]
+fn render_fps_and_duration() {
+    let dir = scratch("render-fps-duration");
+    let project = small_project(&dir);
+    for (name, args, frame_rate, frames) in [
+        ("fps", &["--fps", "30"][..], "30", 60),
+        ("duration", &["--duration", "0.5"], "10", 5),
+        ("both", &["--duration", "1/2", "--fps", "30"], "30", 15),
+        (
+            "ntsc",
+            &["--fps", "30000/1001", "--duration", "1"],
+            "30000/1001",
+            30,
+        ),
+        ("partial", &["--duration", "0.25"], "10", 3),
+    ] {
+        let sequence = dir.join(name);
+        let report = render_report(&render_json(&project, args, &sequence));
+        assert_eq!(report["frame_rate"], frame_rate, "{name}");
+        assert_eq!(report["frame_count"], frames, "{name}");
+        assert_eq!(entry_names(&sequence), sequence_names(0..frames), "{name}");
+    }
+}
+
+#[test]
+fn render_frame_range_keeps_frame_indices() {
+    let dir = scratch("render-frames");
+    let project = small_project(&dir);
+    let sequence = dir.join("seq");
+    let report = render_report(&render_json(&project, &["--frames", "5..8"], &sequence));
+    assert_eq!(report["frame_count"], 3);
+    assert_eq!(entry_names(&sequence), sequence_names(5..8));
+
+    // The last frame of the composition is 19.
+    let sequence = dir.join("end");
+    let report = render_report(&render_json(&project, &["--frames", "19..20"], &sequence));
+    assert_eq!(report["frame_count"], 1);
+    assert_eq!(entry_names(&sequence), sequence_names(19..20));
+}
+
+#[test]
+fn render_resolution_override() {
+    let dir = scratch("render-size");
+    let project = small_project(&dir);
+    let sequence = dir.join("seq");
+    let report = render_report(&render_json(
+        &project,
+        &["--width", "32", "--height", "24", "--frames", "0..2"],
+        &sequence,
+    ));
+    assert_eq!(
+        (report["width"].clone(), report["height"].clone()),
+        (json!(32), json!(24))
+    );
+    for name in sequence_names(0..2) {
+        let bytes = fs::read(sequence.join(&name)).unwrap();
+        assert_eq!(png_header(&bytes), (32, 24, 8, 6), "{name}");
+    }
+}
+
+#[test]
+fn render_sequence_frames_match_the_frame_command() {
+    let dir = scratch("render-matches-frame");
+    let project = small_project(&dir);
+    for (name, args, index, time) in [
+        ("composition-rate", &["--frames", "3..4"][..], 3, "3/10"),
+        (
+            "output-rate",
+            &["--fps", "30", "--frames", "7..8"],
+            7,
+            "7/30",
+        ),
+    ] {
+        let sequence = dir.join(name);
+        render_report(&render_json(&project, args, &sequence));
+        let png = dir.join(format!("{name}.png"));
+        let output = run(&[
+            "frame",
+            &project,
+            "--backend",
+            "cpu",
+            "--time",
+            time,
+            "--output",
+            png.to_str().unwrap(),
+        ]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(
+            fs::read(sequence.join(format!("frame_{index:06}.png"))).unwrap(),
+            fs::read(&png).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn render_range_outside_the_composition_is_refused() {
+    let dir = scratch("render-range");
+    let project = small_project(&dir);
+    for args in [
+        &["--frames", "18..21"][..],
+        &["--frames", "20..21"],
+        &["--frames", "4..4"],
+        &["--frames", "5..2"],
+        &["--duration", "3"],
+        &["--duration", "0"],
+        &["--duration=-1"],
+        &["--fps", "30", "--frames", "0..61"],
+    ] {
+        let error = assert_render_fails(&project, args, &dir.join("seq"), "time_out_of_range");
+        assert!(!error["message"].as_str().unwrap().is_empty(), "{args:?}");
+    }
+    assert_eq!(entry_names(&dir), ["project.eido"]);
+}
+
+#[test]
+fn render_rejects_bad_arguments() {
+    let dir = scratch("render-arguments");
+    let project = small_project(&dir);
+    let sequence = dir.join("seq");
+    let sequence = sequence.to_str().unwrap();
+    for args in [
+        &["--duration", "1", "--frames", "0..2", "--output", sequence][..],
+        &["--frames", "0-2", "--output", sequence],
+        &["--frames", "..3", "--output", sequence],
+        &["--frames", "1..", "--output", sequence],
+        &["--frames", "a..b", "--output", sequence],
+        &["--frames=-1..3", "--output", sequence],
+        &["--frames", "0..2..4", "--output", sequence],
+        &["--frames", "99999999999999999999..1", "--output", sequence],
+        &["--fps", "0", "--output", sequence],
+        &["--fps=-30", "--output", sequence],
+        &["--fps", "abc", "--output", sequence],
+        &["--fps", "30/0", "--output", sequence],
+        &["--duration", "abc", "--output", sequence],
+        &["--width", "10", "--output", sequence],
+        &["--height", "10", "--output", sequence],
+        &["--frames", "0..2"],
+    ] {
+        let mut all = vec!["render", project.as_str(), "--backend", "cpu"];
+        all.extend_from_slice(args);
+        for json in [false, true] {
+            if json {
+                all.push("--json");
+            }
+            let output = run(&all);
+            assert_eq!(output.status.code(), Some(2), "{all:?}: {output:?}");
+            assert_eq!(stdout(&output), "", "{all:?}");
+            assert!(!stderr(&output).contains("panicked"), "{all:?}");
+        }
+    }
+    assert_eq!(entry_names(&dir), ["project.eido"]);
+}
+
+#[test]
+fn render_rejects_an_oversized_canvas() {
+    let dir = scratch("render-limit");
+    let project = small_project(&dir);
+    for output in [dir.join("seq"), dir.join("big.mp4")] {
+        let error = assert_render_fails(
+            &project,
+            &["--width", "6144", "--height", "6144", "--frames", "0..1"],
+            &output,
+            "limit_canvas_size",
+        );
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains("6144x6144"), "{message}");
+    }
+    assert_eq!(entry_names(&dir), ["project.eido"]);
+}
+
+#[test]
+fn render_refuses_an_odd_mp4_size_but_not_a_sequence() {
+    let dir = scratch("render-odd");
+    let project = small_project(&dir);
+    let error = assert_render_fails(
+        &project,
+        &["--width", "33", "--height", "24", "--frames", "0..2"],
+        &dir.join("odd.mp4"),
+        "value_out_of_range",
+    );
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("even"), "{message}");
+    assert!(message.contains("33x24"), "{message}");
+    assert_eq!(entry_names(&dir), ["project.eido"]);
+
+    let sequence = dir.join("odd");
+    let report = render_report(&render_json(
+        &project,
+        &["--width", "33", "--height", "24", "--frames", "0..2"],
+        &sequence,
+    ));
+    assert_eq!(report["width"], 33);
+    assert_eq!(entry_names(&sequence), sequence_names(0..2));
+}
+
+#[test]
+fn render_mp4_without_ffmpeg_is_a_structured_error() {
+    let dir = scratch("render-no-ffmpeg");
+    let project = small_project(&dir);
+    let video = dir.join("out.mp4");
+    let video_arg = video.to_str().unwrap();
+    let empty = OsStr::new("");
+    let base = ["render", &project, "--backend", "cpu", "--frames", "0..3"];
+
+    let mut args = base.to_vec();
+    args.extend_from_slice(&["--output", video_arg, "--json"]);
+    let output = run_with_path(&args, empty);
+    let errors = json_errors(&output, false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "ffmpeg_not_found");
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(message.contains("FFmpeg"), "{message}");
+
+    args.pop();
+    let output = run_with_path(&args, empty);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert!(
+        stderr(&output).starts_with("error[ffmpeg_not_found] "),
+        "{output:?}"
+    );
+    // No video and no temporary file.
+    assert_eq!(entry_names(&dir), ["project.eido"]);
+
+    let sequence = dir.join("seq");
+    let mut args = base.to_vec();
+    args.extend_from_slice(&["--output", sequence.to_str().unwrap(), "--json"]);
+    let output = run_with_path(&args, empty);
+    let report = render_report(&output);
+    assert_eq!(report["format"], "png_sequence");
+    assert_eq!(entry_names(&sequence), sequence_names(0..3));
+}
+
+#[cfg(unix)]
+#[test]
+fn render_mp4_with_a_failing_ffmpeg_leaves_no_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = scratch("render-ffmpeg-fails");
+    let project = small_project(&dir);
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let ffmpeg = bin.join("ffmpeg");
+    fs::write(
+        &ffmpeg,
+        "#!/bin/sh\necho 'stand-in encoder failure' >&2\nexit 1\n",
+    )
+    .unwrap();
+    fs::set_permissions(&ffmpeg, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let video = dir.join("out.mp4");
+    let output = run_with_path(
+        &[
+            "render",
+            &project,
+            "--backend",
+            "cpu",
+            "--frames",
+            "0..3",
+            "--output",
+            video.to_str().unwrap(),
+            "--json",
+        ],
+        bin.as_os_str(),
+    );
+    let errors = json_errors(&output, false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "ffmpeg_failed");
+    let message = errors[0]["message"].as_str().unwrap();
+    assert!(message.contains("FFmpeg"), "{message}");
+    assert!(!video.exists());
+    // No temporary file is left beside the output.
+    assert_eq!(entry_names(&dir), ["bin", "project.eido"]);
+}
+
+/// The `ffmpeg` program on this process's `PATH`, if any.
+fn ffmpeg_on_path() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("ffmpeg"))
+        .find(|candidate| candidate.is_file())
+}
+
+#[test]
+fn render_mp4_with_ffmpeg() {
+    if ffmpeg_on_path().is_none() {
+        eprintln!("SKIPPED render_mp4_with_ffmpeg: no ffmpeg on PATH");
+        return;
+    }
+    let dir = scratch("render-mp4");
+    let project = small_project(&dir);
+    let video = dir.join("out.mp4");
+    let report = render_report(&render_json(&project, &[], &video));
+    assert_eq!(
+        report,
+        json!({
+            "output": video.display().to_string(),
+            "format": "mp4",
+            "composition": "main",
+            "width": 64,
+            "height": 48,
+            "frame_rate": "10",
+            "frame_count": 20,
+            "backend": { "name": "vello_cpu", "kind": "cpu" },
+        })
+    );
+    let bytes = fs::read(&video).unwrap();
+    assert_eq!(&bytes[4..8], b"ftyp", "not an MP4 file");
+    assert_eq!(entry_names(&dir), ["out.mp4", "project.eido"]);
+}
+
+/// Runs the binary with `args` without the CPU-only rule of [`run`], with an
+/// empty `PATH`. Only tests of a build without the `gpu` feature use it, so
+/// no GPU can be opened.
+#[cfg(not(feature = "gpu"))]
+fn run_without_gpu_feature(args: &[&str]) -> Output {
+    Command::new(BIN)
+        .args(args)
+        .env("PATH", "")
+        .output()
+        .unwrap()
+}
+
+#[cfg(not(feature = "gpu"))]
+#[test]
+fn doctor_reports_a_cpu_only_build() {
+    let output = run_without_gpu_feature(&["doctor", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let report = json_stdout(&output);
+    let gpu = report["gpu"].as_object().unwrap();
+    assert_eq!(gpu.len(), 2, "{report}");
+    assert_eq!(gpu["available"], false);
+    assert!(
+        gpu["reason"].as_str().unwrap().contains("feature"),
+        "{report}"
+    );
+    let cpu = json!({ "name": "vello_cpu", "kind": "cpu" });
+    assert_eq!(
+        report,
+        json!({
+            "gpu": report["gpu"].clone(),
+            "backends": { "selected": cpu, "cpu": cpu },
+            "ffmpeg": { "available": false },
+            "limits": { "max_dimension": 8192, "max_pixels": 16_777_216 },
+        })
+    );
+
+    let output = run_without_gpu_feature(&["doctor"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let text = stdout(&output);
+    for fact in [
+        "GPU: unavailable",
+        "feature",
+        "selected backend: vello_cpu on the CPU",
+        "CPU backend: vello_cpu on the CPU",
+        "FFmpeg: not found",
+        "8192",
+        "16777216",
+    ] {
+        assert!(text.contains(fact), "{fact:?} missing from {text}");
+    }
+}
+
+#[cfg(not(feature = "gpu"))]
+#[test]
+fn auto_backend_falls_back_to_the_cpu_without_the_gpu_feature() {
+    let dir = scratch("frame-auto");
+    let project = small_project(&dir);
+    let png = dir.join("auto.png");
+    let png_arg = png.to_str().unwrap();
+    let output = run_without_gpu_feature(&[
+        "frame", &project, "--time", "1", "--output", png_arg, "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        json_stdout(&output)["backend"],
+        json!({ "name": "vello_cpu", "kind": "cpu" })
+    );
+    let output = run_without_gpu_feature(&["frame", &project, "--time", "1", "--output", png_arg]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(stdout(&output).contains("on the CPU"), "{output:?}");
+    assert!(!stdout(&output).contains("GPU"), "{output:?}");
+
+    let sequence = dir.join("seq");
+    let output = run_without_gpu_feature(&[
+        "render",
+        &project,
+        "--frames",
+        "0..2",
+        "--output",
+        sequence.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        json_stdout(&output)["backend"],
+        json!({ "name": "vello_cpu", "kind": "cpu" })
+    );
+}
+
+#[cfg(not(feature = "gpu"))]
+#[test]
+fn explicit_gpu_backend_is_unavailable_without_the_gpu_feature() {
+    let dir = scratch("frame-gpu");
+    let project = small_project(&dir);
+    let png = dir.join("gpu.png");
+    let sequence = dir.join("seq");
+    for args in [
+        &[
+            "frame",
+            &project,
+            "--time",
+            "1",
+            "--backend",
+            "gpu",
+            "--output",
+            png.to_str().unwrap(),
+            "--json",
+        ][..],
+        &[
+            "render",
+            &project,
+            "--frames",
+            "0..2",
+            "--backend",
+            "gpu",
+            "--output",
+            sequence.to_str().unwrap(),
+            "--json",
+        ],
+    ] {
+        let output = run_without_gpu_feature(args);
+        let errors = json_errors(&output, false);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0]["code"], "backend_unavailable");
+        let message = errors[0]["message"].as_str().unwrap();
+        assert!(message.contains("feature"), "{message}");
+    }
+
+    // An unknown backend is a usage error that lists the valid ones.
+    let output = run_without_gpu_feature(&[
+        "render",
+        &project,
+        "--backend",
+        "metal",
+        "--output",
+        sequence.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert!(stderr(&output).contains("auto"), "{output:?}");
+    assert_eq!(entry_names(&dir), ["project.eido"]);
 }

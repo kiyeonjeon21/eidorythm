@@ -425,8 +425,8 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "eidorythm-eval",
- "eidorythm-render",
  "eidorythm-scene",
+ "eidorythm-sdk",
  "eidorythm-time",
  "serde",
  "serde_json",

@@ -1,20 +1,21 @@
 //! The commands: each loads what it needs and returns its [`Output`] or the
 //! diagnostics explaining why it failed.
 
-use std::ffi::OsString;
+use std::cell::Cell;
 use std::fmt::Display;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::Path;
 
 use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
-use eidorythm_render::{
-    AssetError, BackendInfo, BackendKind, CpuRenderer, LowerError, MAX_DIMENSION, MAX_PIXELS,
-    Renderer, encode_png, is_valid_size, load_assets, lower,
-};
 use eidorythm_scene::{
-    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, MAX_INPUT_BYTES, Node,
-    NodeContent, Project, SaveError, Size, json_schema, load_and_validate, to_canonical_string,
+    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, Node, NodeContent,
+    Project, SaveError, Size, json_schema, to_canonical_string,
+};
+use eidorythm_sdk::{
+    Backend, BackendChoice, BackendInfo, BackendKind, ExportOptions, GpuStatus, OutputFormat,
+    describe_environment, export_mp4, export_png_sequence, ffmpeg_not_found, find_ffmpeg,
+    plan_export, render_frame, write_png_file,
 };
 use eidorythm_time::Timestamp;
 use serde::Serialize;
@@ -24,47 +25,15 @@ use crate::report::Output;
 /// The file name `init` writes.
 pub const PROJECT_FILE: &str = "project.eido";
 
-/// Reads, loads and validates a project file.
-///
-/// A file that cannot be read is an [`ErrorCode::IoError`] at the document
-/// root, bytes that are not UTF-8 are [`ErrorCode::InvalidJson`], and a file
-/// larger than [`MAX_INPUT_BYTES`] is [`ErrorCode::LimitInputSize`] without
-/// being read to the end.
+/// Reads, loads and validates a project file with
+/// [`eidorythm_sdk::load_project`].
 pub fn load(path: &Path) -> Result<Project, Vec<Diagnostic>> {
-    let bytes = read_at_most(path, MAX_INPUT_BYTES).map_err(|err| {
-        vec![Diagnostic::new(
-            ErrorCode::IoError,
-            "",
-            format!("cannot read {}: {err}", path.display()),
-        )]
-    })?;
-    if bytes.len() > MAX_INPUT_BYTES {
-        return Err(vec![Diagnostic::new(
-            ErrorCode::LimitInputSize,
-            "",
-            format!(
-                "{} is larger than the limit of {MAX_INPUT_BYTES} bytes",
-                path.display()
-            ),
-        )]);
-    }
-    let text = String::from_utf8(bytes).map_err(|err| {
-        vec![Diagnostic::new(
-            ErrorCode::InvalidJson,
-            "",
-            format!("{} is not UTF-8 text: {err}", path.display()),
-        )]
-    })?;
-    load_and_validate(&text)
+    eidorythm_sdk::load_project(path)
 }
 
-/// Reads up to `limit + 1` bytes, enough to tell whether the file is over
-/// the limit without holding all of a huge file in memory.
-fn read_at_most(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-    let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
-    let mut bytes = Vec::new();
-    File::open(path)?.take(cap).read_to_end(&mut bytes)?;
-    Ok(bytes)
+/// The directory asset paths of the project `file` are resolved against.
+fn base_dir(file: &Path) -> &Path {
+    file.parent().unwrap_or_else(|| Path::new(""))
 }
 
 /// The output of `init`.
@@ -475,36 +444,8 @@ fn load_and_evaluate(
     time: Timestamp,
 ) -> Result<(Project, EvaluatedScene), Vec<Diagnostic>> {
     let project = load(file)?;
-    let id = match composition {
-        Some(id) => id,
-        None => match project.compositions.first() {
-            Some(first) => first.id.as_str(),
-            None => {
-                return Err(vec![Diagnostic::new(
-                    ErrorCode::UnknownComposition,
-                    "",
-                    "the project has no composition to evaluate",
-                )]);
-            }
-        },
-    };
-    let scene = eidorythm_eval::evaluate(&project, id, time).map_err(|err| {
-        let mut diagnostic =
-            Diagnostic::new(err.code(), composition_path(&project, id), err.to_string());
-        diagnostic.node_id = err.node_id().map(str::to_owned);
-        vec![diagnostic]
-    })?;
+    let scene = eidorythm_sdk::evaluate(&project, composition, time).map_err(|err| vec![err])?;
     Ok((project, scene))
-}
-
-/// The JSON Pointer of the composition `id`, or the document root when the
-/// project has no such composition.
-fn composition_path(project: &Project, id: &str) -> String {
-    project
-        .compositions
-        .iter()
-        .position(|composition| composition.id == id)
-        .map_or_else(String::new, |index| format!("/compositions/{index}"))
 }
 
 /// The output of `frame`.
@@ -521,19 +462,19 @@ pub struct Frame {
     /// The height of the image in pixels.
     height: u32,
     /// The backend that rendered the image.
-    backend: Backend,
+    backend: BackendName,
 }
 
-/// The backend in [`Frame`].
+/// A backend as `frame`, `render` and `doctor` report it.
 #[derive(Debug, Serialize)]
-struct Backend {
+struct BackendName {
     /// The stable name of the rasterizer, such as `vello_cpu`.
     name: &'static str,
     /// Where the rasterizer ran: `cpu` or `gpu`.
     kind: &'static str,
 }
 
-impl Backend {
+impl BackendName {
     fn new(info: BackendInfo) -> Self {
         Self {
             name: info.name,
@@ -545,127 +486,300 @@ impl Backend {
     }
 }
 
+impl Display for BackendName {
+    /// `vello_cpu on the CPU`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} on the {}", self.name, self.kind.to_uppercase())
+    }
+}
+
 impl Output for Frame {
     fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
         writeln!(
             out,
-            "wrote {} ({}x{}, backend {} on the {})",
-            self.output,
-            self.width,
-            self.height,
-            self.backend.name,
-            self.backend.kind.to_uppercase(),
+            "wrote {} ({}x{}, backend {})",
+            self.output, self.width, self.height, self.backend,
         )
     }
 }
 
-/// Renders a composition of a project file at an exact time on the CPU
-/// backend and writes it to `output` as a PNG.
+/// Renders a composition of a project file at an exact time on the backend
+/// `choice` selects and writes it to `output` as a PNG.
 ///
 /// `composition` defaults to the first composition of the project and `size`
 /// to its canvas size; a size outside the renderer limits is
-/// [`ErrorCode::LimitCanvasSize`] before any asset is read. Asset files are
-/// resolved against the directory of `file`. The PNG is written to a
-/// temporary file next to `output` and renamed onto it, so a failure leaves
-/// `output` as it was.
+/// [`ErrorCode::LimitCanvasSize`] before a backend is selected, so it never
+/// reaches the GPU. Asset files are resolved against the directory of
+/// `file`. The PNG is written to a temporary file next to `output` and
+/// renamed onto it, so a failure leaves `output` as it was.
 pub fn frame(
     file: &Path,
     composition: Option<&str>,
     time: Timestamp,
     size: Option<(u32, u32)>,
+    choice: BackendChoice,
     output: &Path,
 ) -> Result<Frame, Vec<Diagnostic>> {
     let (project, scene) = load_and_evaluate(file, composition, time)?;
     let (width, height) = size.unwrap_or((scene.width, scene.height));
-    if !is_valid_size(width, height) {
-        return Err(vec![Diagnostic::new(
-            ErrorCode::LimitCanvasSize,
-            "",
-            format!(
-                "cannot render a {width}x{height} frame: each side must be between 1 and {MAX_DIMENSION} pixels, with at most {MAX_PIXELS} pixels in total"
-            ),
-        )]);
-    }
-    let base_dir = file.parent().unwrap_or_else(|| Path::new(""));
-    let assets = load_assets(&project, &scene, base_dir).map_err(|err| {
-        let code = match err {
-            AssetError::Decode { .. } => ErrorCode::AssetDecodeFailed,
-            _ => ErrorCode::AssetUnreadable,
-        };
-        let path = project
-            .assets
-            .iter()
-            .position(|asset| asset.id == err.id())
-            .map_or_else(String::new, |index| format!("/assets/{index}"));
-        vec![Diagnostic::new(code, path, err.to_string())]
-    })?;
-    let list = lower(&scene, &assets, width, height).map_err(|err| {
-        let mut diagnostic = Diagnostic::new(
-            ErrorCode::RenderFailed,
-            composition_path(&project, &scene.composition),
-            err.to_string(),
-        );
-        diagnostic.node_id = match &err {
-            LowerError::MissingImage { node_id, .. }
-            | LowerError::MissingFont { node_id, .. }
-            | LowerError::Text { node_id, .. } => Some(node_id.clone()),
-            _ => None,
-        };
-        vec![diagnostic]
-    })?;
-    let mut renderer = CpuRenderer::new();
-    let image = renderer
-        .render(&list, width, height)
-        .map_err(|err| vec![render_failed(err.to_string())])?;
-    let mut png = Vec::new();
-    encode_png(&mut png, &image)
-        .map_err(|err| vec![render_failed(format!("cannot encode the PNG: {err}"))])?;
-    write_replacing(output, &png).map_err(|err| {
-        vec![io_error(format!(
-            "cannot write {}: {err}",
-            output.display()
-        ))]
-    })?;
+    let mut backend = Backend::select(choice, width, height).map_err(|err| vec![err])?;
+    let image = render_frame(
+        &project,
+        base_dir(file),
+        &scene,
+        width,
+        height,
+        &mut backend,
+    )
+    .map_err(|err| vec![err])?;
+    write_png_file(output, &image).map_err(|err| vec![err])?;
     Ok(Frame {
         output: output.display().to_string(),
         composition: scene.composition,
         time,
         width,
         height,
-        backend: Backend::new(renderer.backend()),
+        backend: BackendName::new(backend.info()),
     })
 }
 
-/// A diagnostic about a scene that could not be rendered.
-fn render_failed(message: String) -> Diagnostic {
-    Diagnostic::new(ErrorCode::RenderFailed, "", message)
+/// The output of `render`.
+#[derive(Debug, Serialize)]
+pub struct Render {
+    /// The written MP4 file or PNG directory, as given.
+    output: String,
+    /// What was written: `mp4` or `png_sequence`.
+    format: &'static str,
+    /// The id of the rendered composition.
+    composition: String,
+    /// The width of every frame in pixels.
+    width: u32,
+    /// The height of every frame in pixels.
+    height: u32,
+    /// The exact output frame rate, such as `30` or `30000/1001`.
+    frame_rate: String,
+    /// The number of rendered frames.
+    frame_count: u64,
+    /// The backend that rendered the frames.
+    backend: BackendName,
 }
 
-/// Writes `bytes` to `path` through a new temporary file in the same
-/// directory that is then renamed onto `path`.
-///
-/// On failure the temporary file is removed and `path` is left as it was;
-/// nothing that existed before is ever deleted.
-fn write_replacing(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = path.file_name().ok_or_else(|| {
-        io::Error::new(io::ErrorKind::InvalidInput, "the path does not name a file")
-    })?;
-    let mut temporary_name = OsString::from(".");
-    temporary_name.push(name);
-    temporary_name.push(format!(".{}.tmp", std::process::id()));
-    let temporary = path.with_file_name(temporary_name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    let synced = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    let written = synced.and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        // The temporary file is ours and incomplete or unplaceable.
-        let _ = fs::remove_file(&temporary);
+impl Output for Render {
+    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
+        writeln!(
+            out,
+            "wrote {} ({}, {}x{}, {} fps, backend {})",
+            self.output,
+            count(self.frame_count, "frame"),
+            self.width,
+            self.height,
+            self.frame_rate,
+            self.backend,
+        )
     }
-    written
+}
+
+/// Renders frames of a composition of a project file to `output`: an MP4
+/// video when the path ends in `.mp4`, a directory of PNG files otherwise.
+///
+/// Everything that can be checked up front is checked before anything is
+/// written or any GPU work starts: the project, the size, frame rate and
+/// range in `options`, an even size and FFmpeg on `PATH` for MP4 output, and
+/// only then the backend `choice` selects. With `show_progress` a progress
+/// line on stderr is updated after every frame.
+pub fn render(
+    file: &Path,
+    options: &ExportOptions,
+    choice: BackendChoice,
+    output: &Path,
+    show_progress: bool,
+) -> Result<Render, Vec<Diagnostic>> {
+    let project = load(file)?;
+    let format = OutputFormat::from_path(output);
+    let plan = plan_export(&project, options, format).map_err(|err| vec![err])?;
+    let ffmpeg = match format {
+        OutputFormat::Mp4 => Some(find_ffmpeg().ok_or_else(|| vec![ffmpeg_not_found()])?),
+        OutputFormat::PngSequence => None,
+    };
+    let mut backend =
+        Backend::select(choice, plan.width(), plan.height()).map_err(|err| vec![err])?;
+    let base_dir = base_dir(file);
+    let line_open = Cell::new(false);
+    let progress = |done: u64, total: u64| {
+        if show_progress {
+            let mut err = io::stderr().lock();
+            // Progress is a courtesy; a broken stderr does not stop a render.
+            let _ = write!(err, "\rrendered frame {done} of {total}");
+            let _ = err.flush();
+            line_open.set(true);
+        }
+    };
+    let exported = match &ffmpeg {
+        Some(ffmpeg) => export_mp4(
+            &project,
+            base_dir,
+            &plan,
+            &mut backend,
+            ffmpeg,
+            output,
+            progress,
+        ),
+        None => export_png_sequence(&project, base_dir, &plan, &mut backend, output, progress),
+    };
+    if line_open.get() {
+        let _ = writeln!(io::stderr());
+    }
+    exported.map_err(|err| vec![err])?;
+    Ok(Render {
+        output: output.display().to_string(),
+        format: format.as_str(),
+        composition: plan.composition().to_owned(),
+        width: plan.width(),
+        height: plan.height(),
+        frame_rate: plan.frame_rate().to_string(),
+        frame_count: plan.frame_count(),
+        backend: BackendName::new(backend.info()),
+    })
+}
+
+/// The output of `doctor`.
+#[derive(Debug, Serialize)]
+pub struct Doctor {
+    /// Whether the GPU backend can run, and on which adapter.
+    gpu: DoctorGpu,
+    /// The backend `--backend auto` selects, and the CPU backend.
+    backends: DoctorBackends,
+    /// The FFmpeg program MP4 output uses.
+    ffmpeg: DoctorFfmpeg,
+    /// The canvas size limits of every backend.
+    limits: DoctorLimits,
+}
+
+/// The GPU in [`Doctor`]: the adapter when one is usable, the reason
+/// otherwise.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum DoctorGpu {
+    Available {
+        /// Always `true`.
+        available: bool,
+        adapter: DoctorAdapter,
+    },
+    Unavailable {
+        /// Always `false`.
+        available: bool,
+        reason: String,
+    },
+}
+
+/// The GPU adapter in [`DoctorGpu`].
+#[derive(Debug, Serialize)]
+struct DoctorAdapter {
+    name: String,
+    /// The graphics API, such as `Metal`.
+    backend: String,
+    device_type: String,
+}
+
+/// The backends in [`Doctor`].
+#[derive(Debug, Serialize)]
+struct DoctorBackends {
+    selected: BackendName,
+    cpu: BackendName,
+}
+
+/// FFmpeg in [`Doctor`]: its path and version when it is on `PATH`.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+enum DoctorFfmpeg {
+    Found {
+        /// Always `true`.
+        available: bool,
+        path: String,
+        /// The version it reports, or `null` when it could not be read.
+        version: Option<String>,
+    },
+    Missing {
+        /// Always `false`.
+        available: bool,
+    },
+}
+
+/// The limits in [`Doctor`].
+#[derive(Debug, Serialize)]
+struct DoctorLimits {
+    max_dimension: u32,
+    max_pixels: u64,
+}
+
+impl Output for Doctor {
+    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
+        match &self.gpu {
+            DoctorGpu::Available { adapter, .. } => writeln!(
+                out,
+                "GPU: {} ({}, {})",
+                adapter.name, adapter.backend, adapter.device_type
+            )?,
+            DoctorGpu::Unavailable { reason, .. } => writeln!(out, "GPU: unavailable: {reason}")?,
+        }
+        writeln!(out, "selected backend: {}", self.backends.selected)?;
+        writeln!(out, "CPU backend: {}", self.backends.cpu)?;
+        match &self.ffmpeg {
+            DoctorFfmpeg::Found { path, version, .. } => writeln!(
+                out,
+                "FFmpeg: {path}, version {}",
+                version.as_deref().unwrap_or("unknown")
+            )?,
+            DoctorFfmpeg::Missing { .. } => writeln!(
+                out,
+                "FFmpeg: not found on PATH; MP4 output needs it, PNG sequences do not"
+            )?,
+        }
+        writeln!(
+            out,
+            "max dimension: {} pixels per side",
+            self.limits.max_dimension
+        )?;
+        writeln!(out, "max pixels: {} per frame", self.limits.max_pixels)
+    }
+}
+
+/// Reports the rendering environment: the GPU adapter, the backends, FFmpeg
+/// and the canvas limits. It renders nothing and never fails.
+pub fn doctor() -> Doctor {
+    let environment = describe_environment();
+    Doctor {
+        gpu: match environment.gpu {
+            GpuStatus::Available(adapter) => DoctorGpu::Available {
+                available: true,
+                adapter: DoctorAdapter {
+                    name: adapter.name,
+                    backend: adapter.backend,
+                    device_type: adapter.device_type,
+                },
+            },
+            GpuStatus::Unavailable { reason } => DoctorGpu::Unavailable {
+                available: false,
+                reason,
+            },
+        },
+        backends: DoctorBackends {
+            selected: BackendName::new(environment.selected),
+            cpu: BackendName::new(environment.cpu),
+        },
+        ffmpeg: match environment.ffmpeg {
+            Some(ffmpeg) => DoctorFfmpeg::Found {
+                available: true,
+                path: ffmpeg.path.display().to_string(),
+                version: ffmpeg.version,
+            },
+            None => DoctorFfmpeg::Missing { available: false },
+        },
+        limits: DoctorLimits {
+            max_dimension: environment.max_dimension,
+            max_pixels: environment.max_pixels,
+        },
+    }
 }
 
 /// The output of `tree`.
