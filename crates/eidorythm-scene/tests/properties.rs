@@ -6,9 +6,9 @@ use std::sync::LazyLock;
 
 use eidorythm_scene::{
     Animatable, Asset, AssetKind, Clip, Color, Composition, CompositionRef, Easing, Ellipse,
-    ErrorCode, FORMAT_VERSION, Group, Image, Keyframe, Node, NodeContent, Path, PathCommand,
-    Project, Rect, Repeat, RoundedRect, Size, Stroke, Text, TimeInterval, Transform, Vec2,
-    json_schema, load_and_validate, load_str, to_canonical_string, validate,
+    ErrorCode, FORMAT_VERSION, FontWeight, Group, Image, Keyframe, Node, NodeContent, Path,
+    PathCommand, Project, Rect, Repeat, RoundedRect, Size, Stroke, Text, TimeInterval, Transform,
+    Vec2, json_schema, load_and_validate, load_str, to_canonical_string, validate,
 };
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 use proptest::collection::vec;
@@ -191,15 +191,28 @@ fn leaf_content(g: Gen) -> impl Strategy<Value = NodeContent> {
         (
             text(),
             option::of((g.id)()),
+            any::<bool>(),
             number(),
+            animatable(g, finite()),
             animatable(g, color(g))
         )
-            .prop_map(|(text, font, font_size, color)| NodeContent::Text(Text {
-                text,
-                font,
-                font_size,
-                color
-            })),
+            .prop_map(|(text, font, semibold, font_size, letter_spacing, color)| {
+                // A font asset decides its own weight, so only the
+                // built-in font takes another one.
+                let font_weight = if semibold && font.is_none() {
+                    FontWeight::Semibold
+                } else {
+                    FontWeight::Regular
+                };
+                NodeContent::Text(Text {
+                    text,
+                    font,
+                    font_weight,
+                    font_size,
+                    letter_spacing,
+                    color,
+                })
+            }),
         ((g.id)(), size()).prop_map(|(asset, size)| NodeContent::Image(Image { asset, size })),
         (g.id)().prop_map(|composition| NodeContent::Composition(CompositionRef { composition })),
     ]

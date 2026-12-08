@@ -131,8 +131,12 @@
                   "kind": "text",
                   "text": "Hello",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 48.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {

@@ -96,8 +96,12 @@
             "kind": "text",
             "text": "Eidorythm",
             "font": null,
+            "font_weight": "regular",
             "font_size": {
               "static": 32.0
+            },
+            "letter_spacing": {
+              "static": 0.0
             },
             "color": {
               "static": {
@@ -145,8 +149,12 @@
             "kind": "text",
             "text": "Golden 0123 é",
             "font": null,
+            "font_weight": "regular",
             "font_size": {
               "static": 16.0
+            },
+            "letter_spacing": {
+              "static": 0.0
             },
             "color": {
               "static": {
@@ -194,8 +202,12 @@
             "kind": "text",
             "text": "tilted",
             "font": null,
+            "font_weight": "regular",
             "font_size": {
               "static": 14.0
+            },
+            "letter_spacing": {
+              "static": 0.0
             },
             "color": {
               "static": {

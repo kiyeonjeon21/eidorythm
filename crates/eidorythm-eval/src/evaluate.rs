@@ -273,7 +273,9 @@ fn content(node: &Node, time: Timestamp) -> Result<EvaluatedContent, EvalError> 
         NodeContent::Text(text) => EvaluatedContent::Text(EvaluatedText {
             text: text.text.clone(),
             font: text.font.clone(),
+            font_weight: text.font_weight,
             font_size: non_negative(sample(node, "content/font_size", &text.font_size, time)?),
+            letter_spacing: sample(node, "content/letter_spacing", &text.letter_spacing, time)?,
             color: color(sample(node, "content/color", &text.color, time)?),
         }),
         NodeContent::Image(image) => EvaluatedContent::Image(EvaluatedImage {

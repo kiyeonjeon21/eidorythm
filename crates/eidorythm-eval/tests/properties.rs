@@ -7,9 +7,9 @@ use std::sync::LazyLock;
 
 use eidorythm_eval::{EvaluatedScene, evaluate};
 use eidorythm_scene::{
-    Animatable, Color, Composition, CompositionRef, Easing, Ellipse, FORMAT_VERSION, Group,
-    Keyframe, Node, NodeContent, Project, Rect, Repeat, RoundedRect, Size, Text, TimeInterval,
-    Transform, Vec2, load_and_validate, validate,
+    Animatable, Color, Composition, CompositionRef, Easing, Ellipse, FORMAT_VERSION, FontWeight,
+    Group, Keyframe, Node, NodeContent, Project, Rect, Repeat, RoundedRect, Size, Text,
+    TimeInterval, Transform, Vec2, load_and_validate, validate,
 };
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 use proptest::collection::vec;
@@ -139,14 +139,26 @@ fn leaf_content(instance: bool) -> BoxedStrategy<NodeContent> {
             fill,
             stroke: None,
         })),
-        (animatable(0.0..200.0), animatable(color())).prop_map(|(font_size, color)| {
-            NodeContent::Text(Text {
-                text: "t".to_owned(),
-                font: None,
-                font_size,
-                color,
-            })
-        }),
+        (
+            any::<bool>(),
+            animatable(0.0..200.0),
+            animatable(-50.0..50.0),
+            animatable(color())
+        )
+            .prop_map(|(semibold, font_size, letter_spacing, color)| {
+                NodeContent::Text(Text {
+                    text: "t".to_owned(),
+                    font: None,
+                    font_weight: if semibold {
+                        FontWeight::Semibold
+                    } else {
+                        FontWeight::Regular
+                    },
+                    font_size,
+                    letter_spacing,
+                    color,
+                })
+            }),
     ];
     if instance {
         prop_oneof![

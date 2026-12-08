@@ -5,7 +5,7 @@
 //! Times serialize as exact rational strings such as `"5/4"`, and optional
 //! values as `null`.
 
-use eidorythm_scene::{Clip, Color, PathCommand, Size, Vec2};
+use eidorythm_scene::{Clip, Color, FontWeight, PathCommand, Size, Vec2};
 use eidorythm_time::Timestamp;
 use serde::Serialize;
 
@@ -159,8 +159,13 @@ pub struct EvaluatedText {
     pub text: String,
     /// The id of the font asset, or `None` for the built-in font.
     pub font: Option<String>,
+    /// The weight of the built-in font; always regular with a font asset.
+    pub font_weight: FontWeight,
     /// The font size in pixels.
     pub font_size: f64,
+    /// The extra space after every character in pixels: positive widens the
+    /// line, negative tightens it.
+    pub letter_spacing: f64,
     /// The text color.
     pub color: Color,
 }

@@ -8,8 +8,8 @@ use crate::limits::{
     MAX_TOTAL_NESTING_DEPTH,
 };
 use crate::model::{
-    Animatable, AssetKind, Clip, Color, Composition, CompositionRef, Easing, FORMAT_VERSION, Node,
-    NodeContent, PathCommand, Project, Size, Stroke, Transform, Vec2,
+    Animatable, AssetKind, Clip, Color, Composition, CompositionRef, Easing, FORMAT_VERSION,
+    FontWeight, Node, NodeContent, PathCommand, Project, Size, Stroke, Transform, Vec2,
 };
 
 /// Checks the rules a well-formed project must also follow, returning every
@@ -23,6 +23,8 @@ use crate::model::{
 ///   `null`, and `composition` nodes an existing composition, without any
 ///   composition ending up inside itself;
 /// - keyframe lists are non-empty and strictly increasing in time;
+/// - a `text` node with a font asset keeps `font_weight` at `regular`, since
+///   the font file decides its own weight;
 /// - numbers are finite and in range: opacity and color channels from 0 to 1,
 ///   sizes, radii, stroke widths and font sizes not negative, cubic Bezier
 ///   `x1` and `x2` from 0 to 1, canvas sizes, durations, repeat periods and
@@ -388,10 +390,22 @@ impl<'a> Validator<'a> {
             NodeContent::Text(text) => {
                 if let Some(font) = &text.font {
                     self.asset_reference(&format!("{path}/font"), font, AssetKind::Font);
+                    if text.font_weight != FontWeight::Regular {
+                        self.report(
+                            ErrorCode::ValueOutOfRange,
+                            format!("{path}/font_weight"),
+                            "a font asset decides its own weight, so font_weight must be \"regular\" when font names an asset",
+                        );
+                    }
                 }
                 self.animatable(&format!("{path}/font_size"), &text.font_size, |v, p, x| {
                     v.number(p, *x, Range::NonNegative);
                 });
+                self.animatable(
+                    &format!("{path}/letter_spacing"),
+                    &text.letter_spacing,
+                    |v, p, x| v.number(p, *x, Range::Any),
+                );
                 self.colors(&format!("{path}/color"), &text.color);
             }
             NodeContent::Image(image) => {
@@ -972,7 +986,9 @@ mod tests {
                 NodeContent::Text(Text {
                     text: "hi".to_owned(),
                     font: font.map(str::to_owned),
+                    font_weight: FontWeight::Regular,
                     font_size: Animatable::Static(12.0),
+                    letter_spacing: Animatable::Static(0.0),
                     color: Animatable::Static(Color {
                         r: 0.0,
                         g: 0.0,
@@ -1015,6 +1031,107 @@ mod tests {
         p.compositions[0].nodes = vec![text(None), text(Some("inter"))];
         p.compositions[0].nodes[1].id = "text2".to_owned();
         assert_eq!(validate(&p), []);
+    }
+
+    fn styled_text(font: Option<&str>, weight: FontWeight, spacing: Animatable<f64>) -> Node {
+        Node::new(
+            "title",
+            NodeContent::Text(Text {
+                text: "Eidorythm".to_owned(),
+                font: font.map(str::to_owned),
+                font_weight: weight,
+                font_size: Animatable::Static(48.0),
+                letter_spacing: spacing,
+                color: Animatable::Static(Color {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                }),
+            }),
+        )
+    }
+
+    fn with_font_asset(nodes: Vec<Node>) -> Project {
+        let mut p = project(nodes);
+        p.assets.push(Asset {
+            id: "inter".to_owned(),
+            kind: AssetKind::Font,
+            path: "inter.ttf".to_owned(),
+        });
+        p
+    }
+
+    #[test]
+    fn semibold_built_in_font_is_valid() {
+        let node = styled_text(None, FontWeight::Semibold, Animatable::Static(-2.5));
+        assert_eq!(validate(&project(vec![node])), []);
+    }
+
+    #[test]
+    fn font_weight_must_be_regular_with_a_font_asset() {
+        let regular = styled_text(Some("inter"), FontWeight::Regular, Animatable::Static(0.0));
+        assert_eq!(validate(&with_font_asset(vec![regular])), []);
+
+        let semibold = styled_text(Some("inter"), FontWeight::Semibold, Animatable::Static(0.0));
+        let diagnostics = validate(&with_font_asset(vec![semibold]));
+        assert_eq!(
+            diagnostics
+                .iter()
+                .map(|d| (d.code, d.path.clone(), d.node_id.clone()))
+                .collect::<Vec<_>>(),
+            one(
+                ErrorCode::ValueOutOfRange,
+                "/compositions/0/nodes/0/content/font_weight",
+                Some("title")
+            )
+        );
+        assert!(
+            diagnostics[0]
+                .message
+                .contains("font asset decides its own weight")
+        );
+    }
+
+    #[test]
+    fn letter_spacing_must_be_finite() {
+        let node = styled_text(None, FontWeight::Regular, Animatable::Static(f64::NAN));
+        assert_eq!(
+            found(&project(vec![node])),
+            one(
+                ErrorCode::NonFiniteNumber,
+                "/compositions/0/nodes/0/content/letter_spacing/static",
+                Some("title")
+            )
+        );
+
+        let keyframed = Animatable::Keyframes(vec![
+            Keyframe {
+                time: time("0"),
+                value: 0.0,
+                easing: Easing::Linear,
+            },
+            Keyframe {
+                time: time("1"),
+                value: f64::INFINITY,
+                easing: Easing::Linear,
+            },
+        ]);
+        let node = styled_text(None, FontWeight::Semibold, keyframed);
+        assert_eq!(
+            found(&project(vec![node])),
+            one(
+                ErrorCode::NonFiniteNumber,
+                "/compositions/0/nodes/0/content/letter_spacing/keyframes/1/value",
+                Some("title")
+            )
+        );
+    }
+
+    #[test]
+    fn negative_letter_spacing_is_valid() {
+        let node = styled_text(None, FontWeight::Regular, Animatable::Static(-12.0));
+        assert_eq!(validate(&project(vec![node])), []);
     }
 
     #[test]

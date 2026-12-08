@@ -7,9 +7,9 @@ use std::path::Path;
 
 use eidorythm_eval::{EvalError, EvaluatedContent, EvaluatedNode, EvaluatedScene, evaluate};
 use eidorythm_scene::{
-    Animatable, Color, Composition, CompositionRef, Easing, ErrorCode, FORMAT_VERSION, Group,
-    Keyframe, MAX_TOTAL_NESTING_DEPTH, Node, NodeContent, Project, Rect, Repeat, RoundedRect, Size,
-    TimeInterval, Transform, Vec2, load_and_validate, validate,
+    Animatable, Color, Composition, CompositionRef, Easing, ErrorCode, FORMAT_VERSION, FontWeight,
+    Group, Keyframe, MAX_TOTAL_NESTING_DEPTH, Node, NodeContent, Project, Rect, Repeat,
+    RoundedRect, Size, Text, TimeInterval, Transform, Vec2, load_and_validate, validate,
 };
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 
@@ -1079,6 +1079,61 @@ fn evaluation_order_does_not_change_results() {
     }
 }
 
+fn text(id: &str, font_weight: FontWeight, letter_spacing: Animatable<f64>) -> Node {
+    Node::new(
+        id,
+        NodeContent::Text(Text {
+            text: "Eidorythm".to_owned(),
+            font: None,
+            font_weight,
+            font_size: Animatable::Static(48.0),
+            letter_spacing,
+            color: Animatable::Static(color(1.0, 1.0, 1.0, 1.0)),
+        }),
+    )
+}
+
+fn text_at(project: &Project, id: &str, time: Timestamp) -> (FontWeight, f64) {
+    match &node(&eval(project, time), id).content {
+        EvaluatedContent::Text(text) => (text.font_weight, text.letter_spacing),
+        other => panic!("{id} is not a text node: {other:?}"),
+    }
+}
+
+#[test]
+fn text_carries_its_weight_and_letter_spacing() {
+    let project = project(vec![
+        text("regular", FontWeight::Regular, Animatable::Static(-3.5)),
+        text(
+            "semibold",
+            FontWeight::Semibold,
+            keyframes(vec![
+                (secs(0), 0.0, Easing::Linear),
+                (secs(1), 8.0, Easing::Linear),
+                (secs(2), -4.0, Easing::Linear),
+            ]),
+        ),
+    ]);
+    assert_eq!(validate(&project), []);
+
+    // A static value, negative included, is passed through unchanged.
+    for time in [secs(0), t(3, 4), secs(2)] {
+        let (weight, spacing) = text_at(&project, "regular", time);
+        assert_eq!(weight, FontWeight::Regular);
+        assert_eq!(spacing.to_bits(), (-3.5_f64).to_bits());
+    }
+
+    // A keyframed value is interpolated on the node's local timeline and is
+    // not clamped at zero.
+    let at = |time| text_at(&project, "semibold", time);
+    assert_eq!(at(secs(0)), (FontWeight::Semibold, 0.0));
+    assert_eq!(at(t(1, 2)).1, 4.0);
+    assert_eq!(at(secs(1)).1, 8.0);
+    assert_eq!(at(t(3, 2)).1, 2.0);
+    assert_eq!(at(t(7, 4)).1, -1.0);
+    assert_eq!(at(secs(2)).1, -4.0);
+}
+
 #[test]
 fn times_serialize_as_exact_rational_strings() {
     let project = comprehensive();
@@ -1098,6 +1153,10 @@ fn times_serialize_as_exact_rational_strings() {
     assert_eq!(title["kind"], "text");
     assert_eq!(title["text"], "Intro");
     assert_eq!(title["font"], serde_json::Value::Null);
+    assert_eq!(title["font_weight"], "semibold");
+    // Letter spacing runs linearly from 6 at local 0 to -1.5 at local 1.
+    let spacing = title["letter_spacing"].as_f64().unwrap();
+    assert!(close(spacing, 6.0 - 7.5 / 500.0, 1e-12), "{spacing}");
     let wave = nodes.iter().find(|n| n["id"] == "wave").unwrap();
     assert_eq!(wave["kind"], "path");
     assert_eq!(wave["fill"], serde_json::Value::Null);

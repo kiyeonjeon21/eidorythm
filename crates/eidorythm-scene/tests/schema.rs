@@ -54,6 +54,42 @@ fn every_valid_fixture_matches_the_schema() {
 }
 
 #[test]
+fn schema_has_letter_spacing_and_font_weight_on_text() {
+    let schema = json_schema();
+    let defs = &schema["$defs"];
+    let text = defs["NodeContent"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|variant| variant["properties"]["kind"]["const"] == "text")
+        .unwrap();
+    let required: Vec<&str> = text["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    assert!(required.contains(&"letter_spacing"), "{text:#}");
+    assert!(required.contains(&"font_weight"), "{text:#}");
+    assert!(text["properties"]["letter_spacing"].is_object(), "{text:#}");
+
+    let weight = defs["FontWeight"].to_string();
+    assert!(weight.contains("\"regular\""), "{weight}");
+    assert!(weight.contains("\"semibold\""), "{weight}");
+
+    let validator = validator();
+    let text = to_canonical_string(&Project::starter()).unwrap();
+    let base: Value = serde_json::from_str(&text).unwrap();
+    let content = |weight: &str| {
+        let mut document = base.clone();
+        document["compositions"][0]["nodes"][1]["content"]["font_weight"] = Value::from(weight);
+        document
+    };
+    assert!(validator.is_valid(&content("semibold")));
+    assert!(!validator.is_valid(&content("heavy")));
+}
+
+#[test]
 fn starter_matches_the_schema() {
     let text = to_canonical_string(&Project::starter()).unwrap();
     assert_valid(

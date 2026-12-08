@@ -105,7 +105,7 @@ fn group(id: &str, children: Vec<Value>) -> Value {
 fn text(id: &str, text: &str, font: Option<&str>, font_size: f64) -> Value {
     node(
         id,
-        json!({"kind": "text", "text": text, "font": font, "font_size": {"static": font_size}, "color": {"static": color(BLACK)}}),
+        json!({"kind": "text", "text": text, "font": font, "font_weight": "regular", "font_size": {"static": font_size}, "letter_spacing": {"static": 0.0}, "color": {"static": color(BLACK)}}),
     )
 }
 

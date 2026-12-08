@@ -13,7 +13,7 @@ use eidorythm_render::{
     Renderer, encode_png, is_valid_size, load_assets, lower,
 };
 use eidorythm_scene::{
-    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Node,
+    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, MAX_INPUT_BYTES, Node,
     NodeContent, Project, SaveError, Size, json_schema, load_and_validate, to_canonical_string,
 };
 use eidorythm_time::Timestamp;
@@ -390,10 +390,12 @@ fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result
         }
         EvaluatedContent::Text(text) => write!(
             out,
-            ", text {:?}, font {}, size {}, color {}",
+            ", text {:?}, font {}, weight {}, size {}, letter spacing {}, color {}",
             text.text,
             text.font.as_deref().unwrap_or("(built-in)"),
+            weight_name(text.font_weight),
             text.font_size,
+            text.letter_spacing,
             color_text(text.color),
         )?,
         EvaluatedContent::Image(image) => write!(
@@ -433,6 +435,14 @@ fn write_paint(
 /// A size as `WxH`.
 fn size_text(size: Size) -> String {
     format!("{}x{}", size.width, size.height)
+}
+
+/// A font weight as its name in the file format.
+fn weight_name(weight: FontWeight) -> &'static str {
+    match weight {
+        FontWeight::Regular => "regular",
+        FontWeight::Semibold => "semibold",
+    }
 }
 
 /// A color as `rgba(r g b a)` with channels from 0 to 1.

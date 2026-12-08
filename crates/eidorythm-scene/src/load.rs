@@ -730,6 +730,33 @@ mod tests {
     }
 
     #[test]
+    fn unknown_font_weight_is_invalid_structure() {
+        let text = r#""content": {
+                  "kind": "text",
+                  "text": "Hi",
+                  "font": null,
+                  "font_weight": "WEIGHT",
+                  "font_size": {"static": 24.0},
+                  "letter_spacing": {"static": 0.0},
+                  "color": {"static": {"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0}}
+                }"#;
+        let base = document("", "", "").replacen(
+            r#""content": {"kind": "composition", "composition": "main"}"#,
+            text,
+            1,
+        );
+        assert!(load_str(&base.replacen("WEIGHT", "semibold", 1)).is_ok());
+
+        let error = only_error(&base.replacen("WEIGHT", "heavy", 1));
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(
+            error.path,
+            "/compositions/0/nodes/0/content/children/0/content/font_weight"
+        );
+        assert_eq!(error.node_id.as_deref(), Some("inner"));
+    }
+
+    #[test]
     fn integers_for_floats_keep_loading() {
         // `1` and `1.0` are both JSON numbers; only the type matters.
         let input = document("", "", "").replacen(r#""value": 1.0"#, r#""value": 1"#, 1);

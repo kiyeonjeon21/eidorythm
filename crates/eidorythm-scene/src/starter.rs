@@ -3,8 +3,8 @@
 use eidorythm_time::{Duration, FrameRate, Timestamp};
 
 use crate::model::{
-    Animatable, Color, Composition, Easing, FORMAT_VERSION, Keyframe, Node, NodeContent, Project,
-    Rect, Size, Text, Transform, Vec2,
+    Animatable, Color, Composition, Easing, FORMAT_VERSION, FontWeight, Keyframe, Node,
+    NodeContent, Project, Rect, Size, Text, Transform, Vec2,
 };
 
 impl Project {
@@ -59,7 +59,9 @@ impl Project {
                             NodeContent::Text(Text {
                                 text: "Hello, Eidorythm".to_owned(),
                                 font: None,
+                                font_weight: FontWeight::Regular,
                                 font_size: Animatable::Static(120.0),
+                                letter_spacing: Animatable::Static(0.0),
                                 color: Animatable::Static(Color {
                                     r: 1.0,
                                     g: 1.0,

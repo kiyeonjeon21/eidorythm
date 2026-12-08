@@ -390,10 +390,27 @@ pub struct Text {
     /// The id of a `font` asset, or `null` for the built-in font.
     #[serde(deserialize_with = "Option::deserialize")]
     pub font: Option<String>,
+    /// The weight of the built-in font. A font asset decides its own weight,
+    /// so with a font asset this must be `regular`.
+    pub font_weight: FontWeight,
     /// The font size in pixels.
     pub font_size: Animatable<f64>,
+    /// Extra space added after every character, in pixels in the node's
+    /// local units: positive widens the line, negative tightens it, and `0`
+    /// is the font's default layout.
+    pub letter_spacing: Animatable<f64>,
     /// The text color.
     pub color: Animatable<Color>,
+}
+
+/// The weight of the built-in font of a `text` node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum FontWeight {
+    /// The regular weight of the bundled Inter.
+    Regular,
+    /// The semibold weight of the bundled Inter.
+    Semibold,
 }
 
 /// The data of an `image` node: an image asset drawn from the local origin.

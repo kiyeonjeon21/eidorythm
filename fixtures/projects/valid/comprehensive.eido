@@ -443,8 +443,12 @@
             "kind": "text",
             "text": "Eidorythm é → 时间",
             "font": "inter",
+            "font_weight": "regular",
             "font_size": {
               "static": 64.0
+            },
+            "letter_spacing": {
+              "static": 0.0
             },
             "color": {
               "static": {
@@ -581,8 +585,23 @@
             "kind": "text",
             "text": "Intro",
             "font": null,
+            "font_weight": "semibold",
             "font_size": {
               "static": 48.0
+            },
+            "letter_spacing": {
+              "keyframes": [
+                {
+                  "time": "0",
+                  "value": 6.0,
+                  "easing": "linear"
+                },
+                {
+                  "time": "1",
+                  "value": -1.5,
+                  "easing": "linear"
+                }
+              ]
             },
             "color": {
               "static": {

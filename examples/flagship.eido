@@ -715,8 +715,12 @@
                   "kind": "text",
                   "text": "VECTOR MOTION, FRAME EXACT",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 24.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -803,8 +807,12 @@
                   "kind": "text",
                   "text": "Every frame,",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 104.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -891,8 +899,12 @@
                   "kind": "text",
                   "text": "exactly in time.",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 104.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -979,8 +991,12 @@
                   "kind": "text",
                   "text": "Vector shapes, type and charts from one project file.",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 32.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1128,8 +1144,12 @@
                   "kind": "text",
                   "text": "Scenes rendered per week",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 56.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1216,8 +1236,12 @@
                   "kind": "text",
                   "text": "In thousands, over the first five weeks",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 28.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1352,8 +1376,12 @@
                   "kind": "text",
                   "text": "10",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 24.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1488,8 +1516,12 @@
                   "kind": "text",
                   "text": "20",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 24.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1624,8 +1656,12 @@
                   "kind": "text",
                   "text": "30",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 24.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1760,8 +1796,12 @@
                   "kind": "text",
                   "text": "40",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 24.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -1896,8 +1936,12 @@
                   "kind": "text",
                   "text": "50",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 24.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2056,8 +2100,12 @@
                   "kind": "text",
                   "text": "12",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 30.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2123,8 +2171,12 @@
                   "kind": "text",
                   "text": "Week 1",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 26.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2283,8 +2335,12 @@
                   "kind": "text",
                   "text": "19",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 30.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2350,8 +2406,12 @@
                   "kind": "text",
                   "text": "Week 2",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 26.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2510,8 +2570,12 @@
                   "kind": "text",
                   "text": "27",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 30.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2577,8 +2641,12 @@
                   "kind": "text",
                   "text": "Week 3",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 26.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2737,8 +2805,12 @@
                   "kind": "text",
                   "text": "34",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 30.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2804,8 +2876,12 @@
                   "kind": "text",
                   "text": "Week 4",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 26.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -2987,8 +3063,12 @@
                   "kind": "text",
                   "text": "46",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 30.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -3054,8 +3134,12 @@
                   "kind": "text",
                   "text": "Week 5",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 26.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -3547,8 +3631,12 @@
                   "kind": "text",
                   "text": "Eidorythm",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 140.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {
@@ -3635,8 +3723,12 @@
                   "kind": "text",
                   "text": "Motion graphics, frame by frame.",
                   "font": null,
+                  "font_weight": "regular",
                   "font_size": {
                     "static": 36.0
+                  },
+                  "letter_spacing": {
+                    "static": 0.0
                   },
                   "color": {
                     "static": {

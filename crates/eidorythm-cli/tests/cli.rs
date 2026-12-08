@@ -420,6 +420,10 @@ fn schema_is_the_library_schema() {
     let schema = json_stdout(&output);
     assert!(schema.get("$schema").is_some());
     assert_eq!(schema, json_schema());
+    let text = stdout(&output);
+    for member in ["letter_spacing", "font_weight", "\"semibold\""] {
+        assert!(text.contains(member), "the schema has no {member}");
+    }
 }
 
 #[test]
@@ -667,6 +671,20 @@ fn inspect_time_text_lists_every_node() {
         text.contains("  text intro_title (in intro_instance): hidden, "),
         "{text}"
     );
+    assert!(
+        text.contains(concat!(
+            r#", text "Eidorythm é → 时间", font inter, weight regular, size 64, "#,
+            "letter spacing 0, color rgba(1 1 1 1)\n"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(concat!(
+            r#", text "Intro", font (built-in), weight semibold, size 48, "#,
+            "letter spacing 6, color rgba(0.9 0.9 0.9 1)\n"
+        )),
+        "{text}"
+    );
 }
 
 /// A node of a test project at `(x, y)` with no rotation, scaling, clip or
@@ -758,7 +776,9 @@ fn small_project(dir: &Path) -> String {
                     "kind": "text",
                     "text": "Hi",
                     "font": null,
+                    "font_weight": "regular",
                     "font_size": { "static": 16.0 },
+                    "letter_spacing": { "static": 0.0 },
                     "color": { "static": { "r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0 } },
                 }),
             ),

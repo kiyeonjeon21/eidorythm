@@ -142,7 +142,7 @@ There are eight kinds.
 | `rounded_rect` | `size` (`Animatable<Size>`), `corner_radius` (`Animatable<number>`), `fill` (`Animatable<Color>` or `null`), `stroke` (Stroke or `null`) | A rectangle from the local origin with rounded corners; the radius may not be negative. |
 | `ellipse` | `size` (`Animatable<Size>`), `fill` (`Animatable<Color>` or `null`), `stroke` (Stroke or `null`) | The ellipse inscribed in a box from the local origin. |
 | `path` | `commands` (array of path commands), `fill` (`Animatable<Color>` or `null`), `stroke` (Stroke or `null`) | An outline in local coordinates. |
-| `text` | `text` (string), `font` (string or `null`), `font_size` (`Animatable<number>`), `color` (`Animatable<Color>`) | One line of text whose top-left corner is at the local origin. `font` is the id of a `font` asset, or `null` for the built-in font; the font size may not be negative. |
+| `text` | `text` (string), `font` (string or `null`), `font_weight` (`"regular"` or `"semibold"`), `font_size` (`Animatable<number>`), `letter_spacing` (`Animatable<number>`), `color` (`Animatable<Color>`) | One line of text whose top-left corner is at the local origin (see [Text](#text)). |
 | `image` | `asset` (string), `size` (`Animatable<Size>`) | The `image` asset with the given id, drawn from the local origin at the given size. |
 | `composition` | `composition` (string) | The composition with the given id, drawn from the local origin, its timeline running on the node's local timeline. |
 
@@ -201,6 +201,57 @@ This node, copied from `fixtures/projects/valid/comprehensive.eido` (the node wi
 }
 ```
 
+### Text
+
+A `text` node draws one line of text whose top-left corner is at the local origin.
+
+- `font` is the id of a `font` asset, or `null` for the built-in font, which is Inter bundled with the renderer.
+- `font_weight` is a plain value, not animatable: `"regular"` or `"semibold"`.
+  With `font` set to `null` it selects the bundled Inter weight, Inter Regular or Inter SemiBold.
+  A font asset decides its own weight, so with a font asset `font_weight` must be `"regular"` (`value_out_of_range` at `.../content/font_weight`).
+  Any other string is `invalid_structure` at `.../content/font_weight`.
+- `font_size` is the font size in pixels in local units and may not be negative.
+- `letter_spacing` is extra space added after every character, in pixels in local units, the same unit as `font_size`.
+  A positive value widens the line, a negative value tightens it, and `0` is the font's default layout.
+  It may be any finite number and can be keyframed.
+- `color` is the text color.
+
+This content, copied from `fixtures/projects/valid/comprehensive.eido` (the node with id `intro_title`), uses the semibold built-in font with a keyframed letter spacing that tightens from 6 to -1.5 pixels over the first second:
+
+```json
+{
+  "kind": "text",
+  "text": "Intro",
+  "font": null,
+  "font_weight": "semibold",
+  "font_size": {
+    "static": 48.0
+  },
+  "letter_spacing": {
+    "keyframes": [
+      {
+        "time": "0",
+        "value": 6.0,
+        "easing": "linear"
+      },
+      {
+        "time": "1",
+        "value": -1.5,
+        "easing": "linear"
+      }
+    ]
+  },
+  "color": {
+    "static": {
+      "r": 0.9,
+      "g": 0.9,
+      "b": 0.9,
+      "a": 1.0
+    }
+  }
+}
+```
+
 ### Animatable properties
 
 An `Animatable<T>` value is an object with exactly one member:
@@ -215,9 +266,9 @@ The meaning of keyframes and easing is described in `docs/TEMPORAL_MODEL.md`.
 
 ### Numbers
 
-Geometry, opacity, colors, angles, font sizes and Bezier control points are JSON numbers read as 64-bit floats.
+Geometry, opacity, colors, angles, font sizes, letter spacing and Bezier control points are JSON numbers read as 64-bit floats.
 Every number must be finite (`non_finite_number`); JSON text cannot express NaN or infinity, so this only arises for a project built in code, and a number too large for a 64-bit float is `invalid_json`.
-Opacity and color channels must lie between 0 and 1, sizes, radii, stroke widths and font sizes must not be negative, and any other number may take any finite value.
+Opacity and color channels must lie between 0 and 1, sizes, radii, stroke widths and font sizes must not be negative, and any other number, letter spacing included, may take any finite value.
 A number out of its range is `value_out_of_range`.
 Canvas sizes, repeat counts and the version are integers.
 Time values are never numbers: they are rational strings.
@@ -244,10 +295,10 @@ A repeated id is reported as `duplicate_id` at the later occurrence.
 References are by id:
 
 - an `image` node's `asset` must name an `image` asset;
-- a `text` node's `font` must be `null` or name a `font` asset;
+- a `text` node's `font` must be `null` or name a `font` asset, and a `text` node with a font asset must have `font_weight` `"regular"`;
 - a `composition` node's `composition` must name a composition.
 
-A missing asset or an asset of the wrong kind is `dangling_asset_reference`, a missing composition is `dangling_composition_reference`, and a composition that ends up inside itself is `composition_cycle`.
+A missing asset or an asset of the wrong kind is `dangling_asset_reference`, a `font_weight` other than `"regular"` next to a font asset is `value_out_of_range`, a missing composition is `dangling_composition_reference`, and a composition that ends up inside itself is `composition_cycle`.
 
 ## Asset paths
 
@@ -272,7 +323,7 @@ For example `fonts/Inter-Regular.ttf` and `assets/../logo.png` are accepted, and
 6. Every value must be written in its documented form (`invalid_structure`): an object never as a positional array, and a value without data such as `"linear"`, `"step"`, `"close"` or `"image"` only as a string, never as a one-member object such as `{"linear": null}`.
 
 Loading checks structure only.
-`validate` then checks ids, references, composition cycles, keyframe order, number ranges, asset paths and the resource limits.
+`validate` then checks ids, references, the font weight of text with a font asset, composition cycles, keyframe order, number ranges, asset paths and the resource limits.
 It never stops at the first problem: it reports every problem it finds, in document order, and never panics.
 
 ## Diagnostics
@@ -300,7 +351,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `invalid_json` | loading | The input is not well-formed JSON, has trailing content, or contains a number too large for a 64-bit float. |
 | `unsupported_version` | loading | The document's `version` is missing or is not `1`. |
 | `unknown_field` | loading | An object has a member the format does not define. |
-| `invalid_structure` | loading | A value has the wrong type or shape, a required member is missing, the document is not an object, or a time string is malformed (including a frame rate that is not positive). |
+| `invalid_structure` | loading | A value has the wrong type or shape, a required member is missing, the document is not an object, a string names no known value (such as a `font_weight` of `"heavy"`), or a time string is malformed (including a frame rate that is not positive). |
 | `limit_input_size` | loading | The input is larger than `MAX_INPUT_BYTES`. |
 | `limit_nesting_depth` | loading and validation | Arrays and objects nest deeper than `MAX_JSON_DEPTH`, nodes nest deeper than `MAX_NESTING_DEPTH`, or nested compositions take nodes deeper than `MAX_TOTAL_NESTING_DEPTH`. |
 | `empty_id` | validation | An asset, composition or node has an empty id. |
@@ -311,7 +362,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `keyframes_unsorted` | validation | A keyframe's time is earlier than the time of the keyframe before it. |
 | `keyframes_duplicate_time` | validation | A keyframe's time equals the time of the keyframe before it. |
 | `empty_keyframes` | validation | A keyframed property has no keyframes. |
-| `value_out_of_range` | validation | A number or time is outside the range its property allows, a canvas side is 0, or an asset path names no file. |
+| `value_out_of_range` | validation | A number or time is outside the range its property allows, a canvas side is 0, an asset path names no file, or a `text` node with a font asset has a `font_weight` other than `"regular"`. |
 | `non_finite_number` | validation | A number is NaN or infinite. |
 | `absolute_asset_path` | validation | An asset path is absolute, has a drive prefix or contains a backslash. |
 | `asset_path_escapes_project` | validation | An asset path climbs above the project directory with `..`. |

@@ -96,3 +96,57 @@ fn starter_is_canonical_and_loads() {
     assert!(!starter.compositions.is_empty());
     assert!(!starter.compositions[0].nodes.is_empty());
 }
+
+#[test]
+fn semibold_and_letter_spacing_round_trip_to_identical_bytes() {
+    use eidorythm_scene::{
+        Animatable, Color, Easing, FontWeight, Keyframe, Node, NodeContent, Text, validate,
+    };
+    use eidorythm_time::Timestamp;
+
+    let text = |id: &str, letter_spacing: Animatable<f64>| {
+        Node::new(
+            id,
+            NodeContent::Text(Text {
+                text: "Form. Time.".to_owned(),
+                font: None,
+                font_weight: FontWeight::Semibold,
+                font_size: Animatable::Static(64.0),
+                letter_spacing,
+                color: Animatable::Static(Color {
+                    r: 1.0,
+                    g: 1.0,
+                    b: 1.0,
+                    a: 1.0,
+                }),
+            }),
+        )
+    };
+    let mut project = Project::starter();
+    project.compositions[0]
+        .nodes
+        .push(text("tight", Animatable::Static(-2.25)));
+    project.compositions[0].nodes.push(text(
+        "tracking",
+        Animatable::Keyframes(vec![
+            Keyframe {
+                time: Timestamp::ZERO,
+                value: 12.0,
+                easing: Easing::Linear,
+            },
+            Keyframe {
+                time: Timestamp::from_secs(1),
+                value: -0.5,
+                easing: Easing::Step,
+            },
+        ]),
+    ));
+    assert_eq!(validate(&project), []);
+
+    let saved = to_canonical_string(&project).unwrap();
+    assert!(saved.contains(r#""font_weight": "semibold""#), "{saved}");
+    assert!(saved.contains(r#""static": -2.25"#), "{saved}");
+    let loaded = load_str(&saved).unwrap();
+    assert_eq!(loaded, project);
+    assert_eq!(to_canonical_string(&loaded).unwrap(), saved);
+}
