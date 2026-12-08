@@ -28,7 +28,10 @@ pub const MAX_JSON_DEPTH: usize = 120;
 /// 3. the input must be well-formed JSON;
 /// 4. the top level must be an object whose `version` is [`FORMAT_VERSION`],
 ///    so a document from another version yields only that one error;
-/// 5. the document must match the data model exactly, with no unknown members.
+/// 5. the document must match the data model exactly, with no unknown members;
+/// 6. every value must be written in its documented form: an object as an
+///    object, never as a positional array, and a variant without data such as
+///    `"linear"` as a string, never as `{"linear": null}`.
 ///
 /// Loading checks structure only. It does not check that ids are unique, that
 /// references resolve or that values are in range.
@@ -63,7 +66,92 @@ fn load_inner(input: &str) -> Result<Project, Diagnostic> {
     deserializer
         .end()
         .map_err(|err| Diagnostic::new(ErrorCode::InvalidJson, "", err.to_string()))?;
+    check_shape(&project, &value)?;
     Ok(project)
+}
+
+/// Rejects input written in a form the typed deserialize tolerates but the
+/// format does not define.
+///
+/// Derived `Deserialize` impls also accept an object as a positional array
+/// and a unit variant such as `"linear"` as `{"linear": null}`. Saving the
+/// loaded project gives the documented form of every value, so the input must
+/// have the same JSON type as the saved value at every location.
+fn check_shape(project: &Project, input: &Value) -> Result<(), Diagnostic> {
+    let saved = serde_json::to_value(project)
+        .map_err(|err| Diagnostic::new(ErrorCode::InvalidStructure, "", err.to_string()))?;
+    let mut segments = Vec::new();
+    match shape_mismatch(&saved, Some(input), &mut segments) {
+        None => Ok(()),
+        Some(message) => Err(Diagnostic {
+            code: ErrorCode::InvalidStructure,
+            node_id: node_id_at(input, &segments),
+            path: pointer(&segments),
+            message,
+        }),
+    }
+}
+
+/// Finds the first location where `input` differs in JSON type from
+/// `expected`, leaving its path in `segments` and returning the message.
+///
+/// Recursion is bounded by [`MAX_JSON_DEPTH`], which the input has passed.
+fn shape_mismatch(
+    expected: &Value,
+    input: Option<&Value>,
+    segments: &mut Vec<String>,
+) -> Option<String> {
+    match (expected, input) {
+        (Value::Object(expected), Some(Value::Object(input))) => {
+            for (key, expected) in expected {
+                segments.push(key.clone());
+                if let Some(message) = shape_mismatch(expected, input.get(key), segments) {
+                    return Some(message);
+                }
+                segments.pop();
+            }
+            None
+        }
+        (Value::Array(expected), Some(Value::Array(input))) => {
+            if expected.len() != input.len() {
+                return Some(format!(
+                    "invalid length {}, expected {}",
+                    input.len(),
+                    expected.len()
+                ));
+            }
+            for (index, (expected, input)) in expected.iter().zip(input).enumerate() {
+                segments.push(index.to_string());
+                if let Some(message) = shape_mismatch(expected, Some(input), segments) {
+                    return Some(message);
+                }
+                segments.pop();
+            }
+            None
+        }
+        (Value::String(_), Some(Value::String(_)))
+        | (Value::Number(_), Some(Value::Number(_)))
+        | (Value::Bool(_), Some(Value::Bool(_)))
+        | (Value::Null, Some(Value::Null)) => None,
+        (expected, input) => Some(format!(
+            "invalid type: {}, expected {}",
+            json_type(input),
+            json_type(Some(expected))
+        )),
+    }
+}
+
+/// The JSON type of a value, with an article, for messages.
+fn json_type(value: Option<&Value>) -> &'static str {
+    match value {
+        None => "no value",
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "a boolean",
+        Some(Value::Number(_)) => "a number",
+        Some(Value::String(_)) => "a string",
+        Some(Value::Array(_)) => "an array",
+        Some(Value::Object(_)) => "an object",
+    }
 }
 
 /// A container the depth scan is inside, with its current position.
@@ -525,6 +613,127 @@ mod tests {
         assert_eq!(error.code, ErrorCode::InvalidStructure);
         assert_eq!(error.path, "/compositions/0/nodes/0");
         assert!(error.message.contains("clip"), "{}", error.message);
+    }
+
+    #[test]
+    fn positional_array_for_an_object_is_invalid_structure() {
+        let error = only_error(
+            r#"{"version":1,"assets":[],"compositions":[["main",640,360,"30","1",[]]]}"#,
+        );
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(error.path, "/compositions/0");
+        assert_eq!(error.node_id, None);
+        assert_eq!(error.message, "invalid type: an array, expected an object");
+
+        let input = document("", "", "").replacen(
+            r#""position": {"static": {"x": 0.0, "y": 0.0}}"#,
+            r#""position": {"static": [160.0, 460.0]}"#,
+            1,
+        );
+        let error = only_error(&input);
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(
+            error.path,
+            "/compositions/0/nodes/0/transform/position/static"
+        );
+        assert_eq!(error.node_id.as_deref(), Some("outer"));
+    }
+
+    #[test]
+    fn positional_array_inside_node_content_is_invalid_structure() {
+        // Node content is buffered by serde, which has its own tolerant
+        // deserializer, so the shape check must reach inside it too.
+        let scale = r#""scale": {"static": {"x": 1.0, "y": 1.0}}"#;
+        let mut input = document("", "", "");
+        let inner_scale = input.match_indices(scale).nth(1).unwrap().0;
+        input.replace_range(
+            inner_scale..inner_scale + scale.len(),
+            r#""scale": {"static": [1.0, 1.0]}"#,
+        );
+        let error = only_error(&input);
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(
+            error.path,
+            "/compositions/0/nodes/0/content/children/0/transform/scale/static"
+        );
+        assert_eq!(error.node_id.as_deref(), Some("inner"));
+
+        // The content itself as a positional array, tag first.
+        let input = document("", "", "").replacen(
+            r#"{"kind": "composition", "composition": "main"}"#,
+            r#"["composition", "main"]"#,
+            1,
+        );
+        let error = only_error(&input);
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(
+            error.path,
+            "/compositions/0/nodes/0/content/children/0/content"
+        );
+        assert_eq!(error.node_id.as_deref(), Some("inner"));
+    }
+
+    #[test]
+    fn unit_variant_written_as_a_map_is_invalid_structure() {
+        for (easing, index) in [("linear", 0), ("step", 1)] {
+            let input = document("", "", "").replacen(
+                &format!(r#""easing": "{easing}""#),
+                &format!(r#""easing": {{"{easing}": null}}"#),
+                1,
+            );
+            let error = only_error(&input);
+            assert_eq!(error.code, ErrorCode::InvalidStructure, "{easing}");
+            assert_eq!(
+                error.path,
+                format!(
+                    "/compositions/0/nodes/0/content/children/0/opacity/keyframes/{index}/easing"
+                )
+            );
+            assert_eq!(error.node_id.as_deref(), Some("inner"));
+            assert_eq!(error.message, "invalid type: an object, expected a string");
+        }
+    }
+
+    #[test]
+    fn close_command_written_as_a_map_is_invalid_structure() {
+        let path = |close: &str| {
+            document("", "", "").replacen(
+                r#"{"kind": "composition", "composition": "main"}"#,
+                &format!(
+                    r#"{{"kind": "path", "commands": [{{"move_to": {{"x": 0.0, "y": 0.0}}}}, {close}], "fill": null, "stroke": null}}"#
+                ),
+                1,
+            )
+        };
+        assert!(load_str(&path(r#""close""#)).is_ok());
+
+        let error = only_error(&path(r#"{"close": null}"#));
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(
+            error.path,
+            "/compositions/0/nodes/0/content/children/0/content/commands/1"
+        );
+        assert_eq!(error.node_id.as_deref(), Some("inner"));
+    }
+
+    #[test]
+    fn asset_kind_written_as_a_map_is_invalid_structure() {
+        let input = document("", "", "").replacen(
+            r#""assets": []"#,
+            r#""assets": [{"id": "a", "kind": {"image": null}, "path": "a.png"}]"#,
+            1,
+        );
+        let error = only_error(&input);
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(error.path, "/assets/0/kind");
+        assert_eq!(error.node_id, None);
+    }
+
+    #[test]
+    fn integers_for_floats_keep_loading() {
+        // `1` and `1.0` are both JSON numbers; only the type matters.
+        let input = document("", "", "").replacen(r#""value": 1.0"#, r#""value": 1"#, 1);
+        assert!(load_str(&input).is_ok());
     }
 
     #[test]

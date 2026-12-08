@@ -1,11 +1,14 @@
 //! Property tests: arbitrary projects round-trip through the canonical form,
-//! and loading and validating arbitrary input never panics.
+//! loading and validating arbitrary input never panics, and every document
+//! the loader accepts matches the generated JSON Schema.
+
+use std::sync::LazyLock;
 
 use eidorythm_scene::{
     Animatable, Asset, AssetKind, Clip, Color, Composition, CompositionRef, Easing, Ellipse,
-    FORMAT_VERSION, Group, Image, Keyframe, Node, NodeContent, Path, PathCommand, Project, Rect,
-    Repeat, RoundedRect, Size, Stroke, Text, TimeInterval, Transform, Vec2, load_and_validate,
-    load_str, to_canonical_string, validate,
+    ErrorCode, FORMAT_VERSION, Group, Image, Keyframe, Node, NodeContent, Path, PathCommand,
+    Project, Rect, Repeat, RoundedRect, Size, Stroke, Text, TimeInterval, Transform, Vec2,
+    json_schema, load_and_validate, load_str, to_canonical_string, validate,
 };
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 use proptest::collection::vec;
@@ -346,8 +349,89 @@ fn mutate(root: &mut Value, steps: &[Index], action: u8, replacement: Value) {
     }
 }
 
+/// Walks down `root` along `steps` like [`mutate`] and rewrites the value
+/// reached in a form that derived `Deserialize` impls tolerate but the format
+/// does not define: an object becomes the array of its member values and a
+/// string `s` becomes `{s: null}`. Returns whether anything changed.
+fn reshape(root: &mut Value, steps: &[Index]) -> bool {
+    let mut current = root;
+    for step in steps {
+        let len = match &*current {
+            Value::Array(items) => items.len(),
+            Value::Object(map) => map.len(),
+            _ => 0,
+        };
+        if len == 0 {
+            break;
+        }
+        let index = step.index(len);
+        current = match current {
+            Value::Array(items) => &mut items[index],
+            Value::Object(map) => map.values_mut().nth(index).unwrap(),
+            _ => unreachable!(),
+        };
+    }
+    match current {
+        Value::Object(map) => {
+            *current = Value::Array(map.values().cloned().collect());
+            true
+        }
+        Value::String(name) => {
+            *current = json!({ name.clone(): null });
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The validator of the generated schema, built once.
+fn schema_validator() -> &'static jsonschema::Validator {
+    static VALIDATOR: LazyLock<jsonschema::Validator> =
+        LazyLock::new(|| jsonschema::validator_for(&json_schema()).unwrap());
+    &VALIDATOR
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn every_accepted_document_matches_the_schema(
+        project in project(SAVABLE),
+        mutations in vec((vec(any::<Index>(), 0..12), 0..3_u8, json_value()), 0..4),
+        reshapes in vec(vec(any::<Index>(), 0..12), 0..3),
+    ) {
+        let mut value = serde_json::to_value(&project).unwrap();
+        for (steps, action, replacement) in mutations {
+            mutate(&mut value, &steps, action, replacement);
+        }
+        for steps in reshapes {
+            reshape(&mut value, &steps);
+        }
+        if load_str(&value.to_string()).is_ok() {
+            let errors: Vec<String> = schema_validator()
+                .iter_errors(&value)
+                .map(|error| format!("{error} at {}", error.instance_path()))
+                .collect();
+            prop_assert!(errors.is_empty(), "accepted but not schema-valid: {:#?}", errors);
+        }
+    }
+
+    #[test]
+    fn reshaped_documents_are_rejected(
+        project in project(SAVABLE),
+        steps in vec(any::<Index>(), 0..12),
+    ) {
+        let mut value = serde_json::to_value(&project).unwrap();
+        if reshape(&mut value, &steps) {
+            let errors = load_str(&value.to_string()).unwrap_err();
+            prop_assert!(
+                errors.iter().any(|error| error.code == ErrorCode::InvalidStructure),
+                "{:?}",
+                errors
+            );
+            prop_assert!(!schema_validator().is_valid(&value));
+        }
+    }
 
     #[test]
     fn save_then_load_is_identity(project in project(SAVABLE)) {

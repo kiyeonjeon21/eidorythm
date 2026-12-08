@@ -33,6 +33,7 @@ There is no migration between versions.
 Every object at every level rejects members the format does not define, with `unknown_field`.
 Every member is required, including members whose value may be `null` and lists that may be empty, so a member that may be absent is written as `null` rather than left out.
 A value of the wrong type or shape, or a missing member, is `invalid_structure`.
+Each value has exactly one accepted form, the one the schema describes: objects are never accepted as positional arrays, and `linear`, `step`, `close` and the asset kinds are accepted only as strings.
 Object members may appear in any order on input; the canonical form fixes their order.
 
 ## Document structure
@@ -268,6 +269,7 @@ For example `fonts/Inter-Regular.ttf` and `assets/../logo.png` are accepted, and
 3. The input must be well-formed JSON with nothing after the top-level value (`invalid_json`).
 4. The top level must be an object (`invalid_structure`) whose `version` is `1` (`unsupported_version`).
 5. The document must match the data model exactly (`unknown_field`, `invalid_structure`).
+6. Every value must be written in its documented form (`invalid_structure`): an object never as a positional array, and a value without data such as `"linear"`, `"step"`, `"close"` or `"image"` only as a string, never as a one-member object such as `{"linear": null}`.
 
 Loading checks structure only.
 `validate` then checks ids, references, composition cycles, keyframe order, number ranges, asset paths and the resource limits.
