@@ -632,7 +632,8 @@ fn inspect_time_text_lists_every_node() {
     assert_eq!(lines.len(), nodes.len(), "{text}");
     for (line, node) in lines.iter().zip(nodes) {
         let mut name = format!(
-            "  {} {}",
+            "{}{} {}",
+            "  ".repeat(usize::try_from(node["depth"].as_u64().unwrap()).unwrap()),
             node["kind"].as_str().unwrap(),
             node["id"].as_str().unwrap()
         );

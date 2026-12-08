@@ -42,6 +42,15 @@ pub struct EvaluatedNode {
     /// The index of the node in [`EvaluatedScene::nodes`]: later nodes are
     /// drawn over earlier ones.
     pub draw_order: usize,
+    /// The nesting depth of the node: 1 for a top-level node of the evaluated
+    /// composition, its parent's depth plus 1 otherwise, counting through
+    /// `composition` nodes (the content of a placed composition is one deeper
+    /// than the `composition` node that places it).
+    ///
+    /// The descendants of a node are exactly the nodes that follow it with a
+    /// larger depth, up to the first following node whose depth is at most
+    /// its own.
+    pub depth: usize,
     /// Whether the node is shown: its own visibility intervals contain its
     /// parent's time, every ancestor is shown, and every enclosing nested
     /// composition is within its range.

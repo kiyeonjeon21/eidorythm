@@ -165,6 +165,7 @@ impl<'a> Walk<'a> {
             id: node.id.clone(),
             instance_path: self.instance_path.clone(),
             draw_order: self.nodes.len(),
+            depth,
             visible,
             opacity,
             local_time,

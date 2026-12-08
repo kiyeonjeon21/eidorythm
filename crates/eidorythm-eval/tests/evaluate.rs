@@ -799,6 +799,9 @@ fn draw_order_is_depth_first_document_order() {
     for (index, node) in scene.nodes.iter().enumerate() {
         assert_eq!(node.draw_order, index);
     }
+    // Depth counts through groups and `composition` nodes alike.
+    let depths: Vec<usize> = scene.nodes.iter().map(|node| node.depth).collect();
+    assert_eq!(depths, vec![1, 1, 2, 2, 3, 1, 2, 1, 1, 2, 1]);
     // Each copy of the nested node sits at its instance's position.
     assert_eq!(scene.nodes[6].transform, [1.0, 0.0, 0.0, 1.0, 107.0, 9.0]);
     assert_eq!(scene.nodes[9].transform, [1.0, 0.0, 0.0, 1.0, 307.0, 9.0]);
@@ -1104,7 +1107,8 @@ fn times_serialize_as_exact_rational_strings() {
     assert_eq!(
         serde_json::to_string(&scene.nodes[0]).unwrap(),
         concat!(
-            r#"{"id":"background","instance_path":[],"draw_order":0,"visible":true,"#,
+            r#"{"id":"background","instance_path":[],"draw_order":0,"depth":1,"#,
+            r#""visible":true,"#,
             r#""opacity":1.0,"local_time":"1001/500","anchor":{"x":0.0,"y":0.0},"#,
             r#""position":{"x":0.0,"y":0.0},"scale":{"x":1.0,"y":1.0},"rotation":0.0,"#,
             r#""transform":[1.0,0.0,0.0,1.0,0.0,0.0],"clip":null,"kind":"rect","#,

@@ -340,8 +340,8 @@ impl Output for Evaluation {
     }
 }
 
-/// Writes one evaluated node as one line: kind, id, visibility, opacity,
-/// world transform and the kind-specific values.
+/// Writes one evaluated node as one line, indented by its depth: kind, id,
+/// visibility, opacity, world transform and the kind-specific values.
 fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result<()> {
     let kind = match &node.content {
         EvaluatedContent::Group => "group",
@@ -353,7 +353,7 @@ fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result
         EvaluatedContent::Image(_) => "image",
         EvaluatedContent::Composition(_) => "composition",
     };
-    write!(out, "  {kind} {}", node.id)?;
+    write!(out, "{}{kind} {}", "  ".repeat(node.depth), node.id)?;
     if !node.instance_path.is_empty() {
         write!(out, " (in {})", node.instance_path.join("/"))?;
     }

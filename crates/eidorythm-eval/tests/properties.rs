@@ -284,6 +284,49 @@ fn rotating(rotation: Animatable<f64>) -> Project {
     }
 }
 
+/// The nodes of composition `main` in evaluation order, each with its depth
+/// and its number of descendants, including the content of the compositions
+/// it places.
+fn outline(project: &Project) -> Vec<(String, usize, usize)> {
+    fn visit(
+        project: &Project,
+        node: &Node,
+        depth: usize,
+        out: &mut Vec<(String, usize, usize)>,
+    ) -> usize {
+        let index = out.len();
+        out.push((node.id.clone(), depth, 0));
+        let mut descendants = 0;
+        match &node.content {
+            NodeContent::Group(group) => {
+                for child in &group.children {
+                    descendants += visit(project, child, depth + 1, out);
+                }
+            }
+            NodeContent::Composition(reference) => {
+                for child in &find(project, &reference.composition).nodes {
+                    descendants += visit(project, child, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+        out[index].2 = descendants;
+        descendants + 1
+    }
+    fn find<'a>(project: &'a Project, id: &str) -> &'a Composition {
+        project
+            .compositions
+            .iter()
+            .find(|composition| composition.id == id)
+            .unwrap()
+    }
+    let mut out = Vec::new();
+    for node in &find(project, "main").nodes {
+        visit(project, node, 1, &mut out);
+    }
+    out
+}
+
 fn rotation(scene: &EvaluatedScene) -> f64 {
     scene.nodes[0].rotation
 }
@@ -296,8 +339,21 @@ proptest! {
         let scene = evaluate(&project, "main", time);
         prop_assert!(scene.is_ok(), "at {time}: {scene:?}");
         let scene = scene.unwrap();
+        // Walking the document gives each node's depth and number of
+        // descendants; the flat list must reproduce both, so that the
+        // following nodes with a larger depth are exactly the descendants.
+        let expected = outline(&project);
+        prop_assert_eq!(scene.nodes.len(), expected.len());
         for (index, node) in scene.nodes.iter().enumerate() {
             prop_assert_eq!(node.draw_order, index);
+            let (id, depth, descendants) = &expected[index];
+            prop_assert_eq!(&node.id, id);
+            prop_assert_eq!(node.depth, *depth);
+            let range = scene.nodes[index + 1..]
+                .iter()
+                .take_while(|later| later.depth > node.depth)
+                .count();
+            prop_assert_eq!(range, *descendants, "descendants of {}", index);
             prop_assert!((0.0..=1.0).contains(&node.opacity));
             prop_assert!(node.transform.iter().all(|value| value.is_finite()));
         }

@@ -298,3 +298,8 @@ The resolved opacity of a node is its own opacity times the resolved opacity of 
 The evaluated scene lists every node back to front: depth first in document order, each node before its children, and a `composition` node before the content it places.
 Later nodes are drawn over earlier ones.
 A composition placed twice lists its nodes twice; each entry records the ids of the `composition` nodes it was reached through, outermost first.
+
+Each entry also records its depth: 1 for a top-level node of the evaluated composition, and its parent's depth plus 1 otherwise.
+Depth counts through `composition` nodes, so the content of a placed composition is one deeper than the `composition` node that places it.
+Because the list is depth first, the descendants of a node are exactly the entries that follow it with a larger depth, up to the first following entry whose depth is at most its own.
+This is how a consumer of the flat list finds the nodes that a clip on a group or `composition` node confines.
