@@ -7,8 +7,8 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 
 use eidorythm_scene::{
-    Asset, AssetKind, Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Node, NodeContent,
-    Project, SaveError, json_schema, load_and_validate, to_canonical_string,
+    Asset, AssetKind, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Node, NodeContent, Project,
+    SaveError, json_schema, load_and_validate, to_canonical_string,
 };
 use serde::Serialize;
 
@@ -258,7 +258,7 @@ pub fn inspect(file: &Path) -> Result<Inspection, Vec<Diagnostic>> {
                 height: composition.height,
                 frame_rate: composition.frame_rate.to_string(),
                 duration: composition.duration.to_string(),
-                frame_count: frame_count(composition),
+                frame_count: composition.frame_count(),
                 node_count: nodes.len(),
                 nodes,
             }
@@ -283,19 +283,6 @@ fn collect_nodes(nodes: &[Node], out: &mut Vec<NodeSummary>) {
             collect_nodes(&group.children, out);
         }
     }
-}
-
-/// The number of frames starting before the composition ends: the duration
-/// times the frame rate, rounded up. `None` if it does not fit in a `u64`.
-fn frame_count(composition: &Composition) -> Option<u64> {
-    let frames = composition
-        .duration
-        .as_rational()
-        .checked_mul(composition.frame_rate.as_rational())
-        .ok()?;
-    let whole = frames.numer().div_euclid(frames.denom());
-    let partial = i64::from(frames.numer().rem_euclid(frames.denom()) != 0);
-    u64::try_from(whole.checked_add(partial)?).ok()
 }
 
 /// The `kind` string of a node, as written in the file.

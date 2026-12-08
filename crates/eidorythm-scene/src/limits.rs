@@ -37,8 +37,8 @@ pub const MAX_CANVAS_PIXELS: u64 = 16_777_216;
 
 /// The most frames a composition may have: two hours at 30 frames per second.
 ///
-/// A composition's frame count is `ceil(duration * frame_rate)`, computed with
-/// exact rational arithmetic; a product too large to represent counts as over
-/// the limit. Exceeding it is reported as
+/// A composition's frame count is [`crate::Composition::frame_count`], that is
+/// `ceil(duration * frame_rate)` in exact rational arithmetic; a product too
+/// large to represent counts as over the limit. Exceeding it is reported as
 /// [`crate::ErrorCode::LimitFrameCount`].
 pub const MAX_FRAMES: u64 = 216_000;

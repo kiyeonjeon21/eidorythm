@@ -81,6 +81,23 @@ pub struct Composition {
     pub nodes: Vec<Node>,
 }
 
+impl Composition {
+    /// The number of frames starting before the composition ends: the
+    /// duration times the frame rate, rounded up, in exact rational
+    /// arithmetic. `None` if it does not fit in a `u64`.
+    #[must_use]
+    pub fn frame_count(&self) -> Option<u64> {
+        let frames = self
+            .duration
+            .as_rational()
+            .checked_mul(self.frame_rate.as_rational())
+            .ok()?;
+        let whole = frames.numer().div_euclid(frames.denom());
+        let partial = i64::from(frames.numer().rem_euclid(frames.denom()) != 0);
+        u64::try_from(whole.checked_add(partial)?).ok()
+    }
+}
+
 /// One element of a composition: common placement and timing data plus
 /// kind-specific [`NodeContent`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
