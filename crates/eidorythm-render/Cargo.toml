@@ -10,7 +10,7 @@ rust-version.workspace = true
 [features]
 default = ["gpu"]
 # Vello on wgpu, rendering offscreen with texture readback.
-gpu = ["dep:vello", "dep:wgpu", "dep:pollster"]
+gpu = ["dep:vello", "dep:wgpu", "dep:pollster", "dep:vello_common", "dep:skrifa"]
 
 [dependencies]
 eidorythm-eval = { workspace = true }
@@ -23,6 +23,8 @@ vello_cpu = { workspace = true }
 vello = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 pollster = { workspace = true, optional = true }
+vello_common = { workspace = true, optional = true }
+skrifa = { workspace = true, optional = true }
 
 [dev-dependencies]
 eidorythm-time = { workspace = true }

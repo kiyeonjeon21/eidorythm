@@ -172,8 +172,10 @@ fn repository_root() -> PathBuf {
 
 /// Loads the project at `path`, evaluates `composition` at `time`, lowers it
 /// once at `size` (or the composition's own size) and renders that one draw
-/// list on the CPU and on `gpu`. Returns a description of the case and its
-/// measured difference when it is outside the documented tolerance.
+/// list on the CPU and on `gpu`. Reports the measured difference of every
+/// case on stderr, the numbers `docs/adr/0001-rendering-stack.md` records, and
+/// returns a description of the case when it is outside the documented
+/// tolerance.
 fn compare_project(
     gpu: &mut GpuRenderer,
     path: &Path,
@@ -202,6 +204,13 @@ fn compare_project(
     let actual = gpu.render(&list, width, height).unwrap();
     assert_eq!((actual.width, actual.height), (width, height));
     let stats = image_diff(&expected, &actual).unwrap();
+    // Written to the real stderr, so the numbers show without --nocapture.
+    let _ = writeln!(
+        std::io::stderr(),
+        "{case} at {time} s, {width}x{height}: max channel diff {}, mean {:.5}",
+        stats.max_channel_diff,
+        stats.mean_channel_diff
+    );
     (!within_tolerance(&stats)).then(|| {
         format!(
             "{case} at {time} s, {width}x{height}: max channel diff {} (limit \

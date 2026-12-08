@@ -471,16 +471,6 @@ impl ImageData {
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }
-
-    /// The pixel buffer as a shared handle, for backends that keep it without
-    /// copying.
-    #[cfg_attr(
-        not(feature = "gpu"),
-        expect(dead_code, reason = "only the GPU backend shares the buffer")
-    )]
-    pub(crate) fn shared_pixels(&self) -> Arc<[u8]> {
-        Arc::clone(&self.pixels)
-    }
 }
 
 /// One drawing operation.

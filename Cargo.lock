@@ -456,7 +456,9 @@ dependencies = [
  "png",
  "pollster",
  "serde_json",
+ "skrifa 0.50.0",
  "vello",
+ "vello_common",
  "vello_cpu",
  "wgpu",
 ]

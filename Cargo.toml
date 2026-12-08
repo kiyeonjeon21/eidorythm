@@ -19,6 +19,13 @@ png = "0.18.1"
 vello = "0.12.1"
 vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "text", "u8_pipeline"] }
 wgpu = "30.0.2"
+# The flattening, stroke expansion and premultiplication vello_cpu runs, which
+# the GPU backend applies before handing geometry and images to Vello, so both
+# backends rasterize the same line segments and texels.
+vello_common = { version = "0.5.0", default-features = false, features = ["std"] }
+# Glyph outlines for the GPU backend, the version vello_cpu's glyph renderer
+# reads them with.
+skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
 
 # Blocks on wgpu futures in the GPU backend.
 pollster = "1.0.3"

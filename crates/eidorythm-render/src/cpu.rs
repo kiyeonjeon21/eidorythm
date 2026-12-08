@@ -181,7 +181,9 @@ fn fill_glyphs(
         .map_err(|err| RenderError::Backend(err.to_string()))
 }
 
-fn draw_image(
+/// Draws `image` stretched to `dst` with the current transform. The GPU
+/// backend draws images through this too, so both sample them alike.
+pub(crate) fn draw_image(
     ctx: &mut RenderContext,
     image: &ImageData,
     dst: Rect,
@@ -192,7 +194,7 @@ fn draw_image(
     }
     let too_large = || {
         RenderError::Backend(format!(
-            "image of {}x{} exceeds the CPU backend limit of {} pixels per side",
+            "image of {}x{} exceeds the limit of {} pixels per side",
             image.width(),
             image.height(),
             u16::MAX

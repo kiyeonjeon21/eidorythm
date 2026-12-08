@@ -119,6 +119,7 @@ No backend opens a window.
 
 A whole project reaches both backends the same way: the project is evaluated at a time, its assets are loaded, and the one `lower` step turns the evaluated scene into a draw list that either backend renders.
 Nothing about a project is specific to a backend, so the GPU output differs from the CPU output only by rasterization.
+The GPU backend flattens every outline into the same line segments the CPU backend rasterizes and draws images with the CPU backend's own image code before Vello composites them, so what remains is how each computes antialiasing coverage and rounds colors, a level or a few on edge and translucent pixels.
 The CPU-versus-GPU tolerance, and the differences measured on whole projects, are recorded in `docs/adr/0001-rendering-stack.md`.
 
 The `frame` and `render` commands, and `Backend::select` in `eidorythm-sdk` that they call, choose the backend from `--backend auto|gpu|cpu`:

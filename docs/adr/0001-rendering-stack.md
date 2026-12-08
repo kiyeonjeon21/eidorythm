@@ -32,6 +32,8 @@ Licenses are the SPDX expressions published on crates.io for exactly that versio
 | `png` | 0.18.1 | MIT OR Apache-2.0 | 1.73 | PNG encoding |
 | `proptest` | 1.12.0 | MIT OR Apache-2.0 | 1.88 | Property tests (dev-dependency of `eidorythm-time`) |
 | `pollster` | 1.0.3 | MIT OR Apache-2.0 | 1.69 | Blocks on wgpu futures in the GPU backend (feature `gpu`) |
+| `vello_common` | 0.5.0 | Apache-2.0 OR MIT | 1.89 | Flattening, stroke expansion and premultiplication the GPU backend shares with `vello_cpu` (feature `gpu`) |
+| `skrifa` | 0.50.0 | MIT OR Apache-2.0 | 1.85 | Glyph outlines for the GPU backend (feature `gpu`) |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | 1.71 | JSON output of the `probe` and `png_diff` examples (dev-dependency of `eidorythm-render`) |
 
 The versions are declared once, in `[workspace.dependencies]` of the root `Cargo.toml`.
@@ -57,7 +59,7 @@ Neither is usable here:
 
 The duplicates that `cargo tree -d` does report are:
 
-- `skrifa` 0.49.0 and 0.50.0, and with them `read-fonts` 0.46.0 and 0.47.0: `parley` 0.13 reads fonts with the older release, `vello` and `vello_cpu` with the newer.
+- `skrifa` 0.49.0 and 0.50.0, and with them `read-fonts` 0.46.0 and 0.47.0: `parley` 0.13 reads fonts with the older release, `vello`, `vello_cpu` and the GPU backend's own outline reading with the newer.
   No `skrifa` type crosses between them: the shaper hands the renderers glyph ids, positions and the shared font blob, all of which are defined by the font file itself.
   The duplicate disappears once the toolchain allows `parley` 0.14.
 - `miniz_oxide` 0.8.9 and 0.9.1, both inside `png`'s compression stack.
@@ -65,7 +67,8 @@ The duplicates that `cargo tree -d` does report are:
 
 ### Feature gating
 
-`eidorythm-render` has a `gpu` feature, enabled by default for the crate on its own, which is the only thing that enables the optional `vello`, `wgpu` and `pollster` dependencies.
+`eidorythm-render` has a `gpu` feature, enabled by default for the crate on its own, which is the only thing that enables the optional `vello`, `wgpu`, `pollster`, `vello_common` and `skrifa` dependencies.
+`vello_common` and `skrifa` 0.50.0 are in every build anyway, through `vello_cpu`; the feature only makes them direct dependencies.
 `cargo tree -p eidorythm-render --no-default-features -e normal` contains no `wgpu` and no `vello` crate; only `vello_cpu` and its `vello_common` remain.
 
 Within the workspace the GPU backend is opt-in at every step:
@@ -89,7 +92,7 @@ Reasons:
 
 - It is current and maintained in the same repository as `vello`, and resolves to the same `peniko`, `kurbo` and font handle, so both backends consume the draw list through the same conversion code (`Color::to_peniko`, `Rect::to_kurbo`, and one function each for rounded-rectangle, ellipse and clip outlines).
 - It shares Vello's model: premultiplied compositing, source-over, isolated clip layers and the same image sampler options, so differences between the backends come down to rasterization, not semantics.
-- It renders glyph runs directly from the shared font handle (`glyph_run`), so the glyphs Parley shaped reach both backends unchanged, with no outline extraction code of our own.
+- It renders glyph runs directly from the shared font handle (`glyph_run`), so the glyphs Parley shaped reach the CPU backend unchanged, with no outline extraction code of our own; the GPU backend reads the same outlines the same way (see [GPU backend](#gpu-backend)).
 - It forbids `unsafe` code and is licensed Apache-2.0 OR MIT, like the rest of the stack.
 
 Why not `tiny-skia` (0.12.0, BSD-3-Clause):
@@ -129,7 +132,15 @@ It never creates a window, a surface or an event loop.
 When no adapter exists, or the adapter cannot open a device, `GpuRenderer::new` returns `RenderError::NoAdapter` instead of panicking.
 wgpu's default handler for uncaptured device errors panics, so the backend installs its own, collects those errors and returns them as `RenderError::Backend`.
 
-A render translates the draw list into a `vello::Scene` through the same conversions the CPU backend uses: fills for shapes, a clip layer per `PushClip`, `draw_glyphs` with the shared font handle, size and normalized coordinates, and an image brush with the same paint transform and sampler.
+A render translates the draw list into a `vello::Scene` through the same conversions the CPU backend uses, and hands Vello the geometry `vello_cpu` would rasterize rather than letting Vello flatten curves itself:
+
+- Every fill, stroke, clip and glyph outline is flattened into line segments in device space by `vello_common`, the crate `vello_cpu` flattens with, with its tolerance of a quarter pixel; strokes are first expanded into outlines the same way (`vello_common::flatten::expand_stroke`).
+  Vello then fills the resulting polygons with the identity transform.
+- Glyph outlines are read with `skrifa` 0.50.0, unhinted, in font units, and placed at the glyph's position with the run's transform, font size and normalized coordinates, as `vello_cpu`'s glyph renderer reads them.
+  One polygon is filled per glyph, as on the CPU.
+  A font with color or bitmap glyphs is drawn with Vello's own `draw_glyphs` instead.
+- `vello_common` drops segments entirely above the canvas, which leaves a gap in a subpath; the backend bridges the gap with a straight line when that line provably leaves every canvas pixel's winding unchanged, and otherwise lets Vello flatten that one outline itself.
+- An image is drawn with `vello_cpu` onto a transparent tile covering the canvas pixels it touches, through the same function the CPU backend draws images with, and Vello composites the tile pixel for pixel with nearest sampling.
 Vello draws into an `Rgba8Unorm` texture with `STORAGE_BINDING`, `COPY_SRC` and `TEXTURE_BINDING` usages, on a transparent base color, like the CPU canvas.
 The texture is copied into a buffer with rows padded to 256 bytes, the buffer is mapped and the padding is stripped.
 Vello's last stage divides color by alpha before storing it, so the bytes read back are already straight-alpha sRGB, the encoding the CPU backend returns.
@@ -163,6 +174,17 @@ Measured with the probe on an Apple M5 (Metal, integrated GPU) on 2026-12-08:
 
 | Size | Max channel diff | Mean channel diff |
 | --- | --- | --- |
+| 800x600 | 2 | 0.0108 |
+| 320x240 | 3 | 0.0152 |
+
+Repeated runs give identical numbers.
+At 800x600, 11249 of 480000 pixels differ at all, and 11243 of those by exactly 1.
+
+These are the sizes `cpu_gpu_within_tolerance` checks.
+Before the GPU backend flattened geometry and drew images as described in [GPU backend](#gpu-backend), the same probe measured:
+
+| Size | Max channel diff | Mean channel diff |
+| --- | --- | --- |
 | 800x600 | 55 | 0.0459 |
 | 320x240 | 50 | 0.0720 |
 | 640x480 | 43 | 0.0431 |
@@ -171,12 +193,11 @@ Measured with the probe on an Apple M5 (Metal, integrated GPU) on 2026-12-08:
 | 100x75 | 12 | 0.0825 |
 | 4096x4096 | 71 | 0.0222 |
 
-Repeated runs give identical numbers.
+The other sizes were not measured again, to keep GPU runs few.
 4096x4096 is the largest canvas the size limits accept.
 The opt-in `cpu_gpu_within_tolerance_at_size_limit` test compares it, run on its own with `cargo test -p eidorythm-render --test gpu_compare -- --ignored cpu_gpu_within_tolerance_at_size_limit`.
 It is not part of the default `cargo test --workspace`, because it fills half of Vello's command buffer and a GPU hang there cannot be cancelled.
-Its maximum of 71 leaves a margin of only 1 below the threshold; the maximum tends to grow with the canvas size, so it is the measure most likely to need revisiting.
-At 800x600, 36342 of 480000 pixels differ at all, and 34057 of those by exactly 1.
+Its maximum of 71, measured before the change, was the closest any measurement came to the threshold.
 
 ### Whole-project measurements
 
@@ -187,49 +208,49 @@ The flagship frame at 2.5 s, rendered at 1920x1080 by `frame --backend cpu` and 
 
 | Case | Size | Max channel diff | Mean channel diff |
 | --- | --- | --- | --- |
-| `flagship.eido` at 5/2 s | 1920x1080 | 58 | 0.02799 |
+| `flagship.eido` at 5/2 s | 1920x1080 | 4 | 0.01445 |
 
-The cases of the opt-in `project_cpu_gpu_` tests (`cargo test -p eidorythm-render --test gpu_compare -- --ignored project_cpu_gpu`), with the means as the run printed them:
+The cases of the opt-in `project_cpu_gpu_` tests (`cargo test -p eidorythm-render --test gpu_compare -- --ignored project_cpu_gpu`), with the numbers the run prints on stderr, and in the last two columns the numbers before the change:
 
-| Case | Size | Max channel diff | Mean channel diff |
-| --- | --- | --- | --- |
-| `shapes` at 1/2 s | 192x128 | 61 | 0.05609 |
-| `stroke` at 1/2 s | 192x128 | 85 | 0.13643 |
-| `clip` at 1/2 s | 192x128 | 41 | 0.03525 |
-| `opacity` at 1/2 s | 192x112 | 9 | 0.06036 |
-| `layer_order` at 1/2 s | 128x128 | 42 | 0.07307 |
-| `transform` at 1/2 s | 192x128 | 31 | 0.04397 |
-| `text` at 1/2 s | 224x96 | 38 | 0.03375 |
-| `text_style` at 1/2 s | 256x112 | 55 | 0.04109 |
-| `image` at 1/2 s | 160x96 | 3 | 0.24650 |
-| `flagship.eido` at 1 s | 960x540 | 49 | 0.02361 |
-| `flagship.eido` at 5/2 s | 960x540 | 47 | 0.02366 |
-| `flagship.eido` at 9/2 s | 960x540 | 51 | 0.01172 |
-| `flagship.eido` at 17/2 s | 960x540 | 88 | 0.00677 |
+| Case | Size | Max channel diff | Mean channel diff | Max before | Mean before |
+| --- | --- | --- | --- | --- | --- |
+| `shapes` at 1/2 s | 192x128 | 1 | 0.00471 | 61 | 0.05609 |
+| `stroke` at 1/2 s | 192x128 | 1 | 0.01600 | 85 | 0.13643 |
+| `clip` at 1/2 s | 192x128 | 2 | 0.00399 | 41 | 0.03525 |
+| `opacity` at 1/2 s | 192x112 | 1 | 0.05113 | 9 | 0.06036 |
+| `layer_order` at 1/2 s | 128x128 | 1 | 0.00237 | 42 | 0.07307 |
+| `transform` at 1/2 s | 192x128 | 1 | 0.01299 | 31 | 0.04397 |
+| `text` at 1/2 s | 224x96 | 1 | 0.02051 | 38 | 0.03375 |
+| `text_style` at 1/2 s | 256x112 | 1 | 0.01991 | 55 | 0.04109 |
+| `image` at 1/2 s | 160x96 | 2 | 0.05672 | 3 | 0.24650 |
+| `flagship.eido` at 1 s | 960x540 | 3 | 0.01756 | 49 | 0.02361 |
+| `flagship.eido` at 5/2 s | 960x540 | 4 | 0.01730 | 47 | 0.02366 |
+| `flagship.eido` at 9/2 s | 960x540 | 4 | 0.00630 | 51 | 0.01172 |
+| `flagship.eido` at 17/2 s | 960x540 | 1 | 0.00223 | 88 | 0.00677 |
 
-The 1920x1080 flagship frame is within both thresholds.
-Three cases of the `project_cpu_gpu_` run are not:
-
-- `stroke` and the flagship at 17/2 s exceed the maximum of 72, with 85 and 88, while their means stay below the threshold, so the excess is confined to few pixels.
-- `image` exceeds the mean of 0.15 with 0.24650, while no channel differs by more than 3: small differences spread over the three bilinearly sampled images, which cover almost half of the canvas.
-
-The `project_cpu_gpu_` tests assert the tolerance for every case, so these thresholds, or how these cases are compared, have to be revisited for whole projects.
+Every case is within both thresholds.
+Before the change, `stroke` and the flagship at 17/2 s exceeded the maximum of 72, and `image` exceeded the mean of 0.15.
 
 ### Why the backends differ
 
-- Edge antialiasing: the two rasterizers compute the coverage of pixels crossed by an outline differently.
-  Where a curve runs almost parallel to a pixel row, such as the top and bottom of the ellipses and the corners of the rounded rectangles and of the clip, coverage can differ by a fifth of a pixel.
-  These few hundred pixels per shape produce the largest differences, up to 55 on glyph and shape edges at 800x600.
-- Coverage and color quantization: `vello_cpu` runs its `u8` pipeline, which rounds coverage and premultiplied color to 8 bits at each step, while Vello on the GPU computes in 32-bit floats and rounds once.
-  This moves interior pixels of the semi-transparent overlap and the bilinearly sampled image by 1, at most 2, and accounts for most differing pixels.
-- Nothing else differs: both backends draw the same outlines, the same glyph runs, the same colors in sRGB and the same image sampling, so interiors of opaque shapes are identical.
+- Curve flattening and stroke expansion, before the change: Vello on the GPU flattens curves and expands strokes in its own shaders, and `vello_cpu` with `vello_common`, with different algorithms that each stay within a quarter pixel of the true outline.
+  On their own they placed the same curved edge up to about half a pixel apart, which on the curve of an open stroke and on small glyphs reached 85 and 88 levels.
+  Since the GPU backend fills the line segments `vello_common` produces, both backends rasterize the same polygons.
+- Image sampling, before the change: `vello_cpu`'s `u8` pipeline premultiplies, interpolates bilinearly and applies coverage in 8-bit steps that each round up, while Vello on the GPU computes them in 32-bit floats.
+  On a translucent, upscaled image that moved nearly every pixel by 1 to 3 levels, and on the `image` fixture, whose images cover almost half of the canvas, the mean reached 0.24650.
+  Since the GPU backend draws images with `vello_cpu` and only composites them, both backends produce the same image pixels.
+- What remains: the two rasterizers compute antialiasing coverage of the same segments separately, and `vello_cpu` rounds coverage and compositing to 8 bits at each step, while Vello rounds once.
+  This moves edge pixels and pixels under translucent paint by 1, rarely up to 4, and accounts for every differing pixel.
+- Nothing else differs: both backends draw the same polygons, the same colors in sRGB and the same image pixels, so interiors of opaque shapes are identical.
 
 ### Why these thresholds
 
+The thresholds were set from the probe measurements made before the GPU backend flattened geometry and drew images like `vello_cpu`, and are kept; every measurement now stays far below them.
+
 The mean is the primary signal.
-The threshold of 0.15 is about twice the largest mean measured, at 320x240.
+The threshold of 0.15 was about twice the largest mean then measured, at 320x240.
 A real defect moves the mean far more: a missing or misplaced item of about 30x30 pixels in a clearly wrong color already pushes the mean of an 800x600 image past 0.15, and a missing line of text or a wrong fill color pushes it past 1.
-The maximum of 72 is about 30% above the 55 measured at the probe sizes and above the 59 measured at 1920x1080, and stays far below 255, so a pixel that is wrong outright, not merely antialiased differently, still fails.
+The maximum of 72 was about 30% above the 55 then measured at the probe sizes and above the 59 measured at 1920x1080, and stays far below 255, so a pixel that is wrong outright, not merely antialiased differently, still fails.
 
 ## Probe command
 
@@ -283,3 +304,5 @@ The reason contains `feature` when the example was built without the `gpu` featu
 - Moving to `parley` 0.14 requires a toolchain of Rust 1.96 or newer, and removes the duplicate `skrifa`.
 - A build without the `gpu` feature carries no GPU dependency and still renders every draw command on the CPU.
 - The tolerance was measured on one machine; other GPUs or a change to either rasterizer may need it re-measured with the probe, and the constants and this record change together.
+- The GPU backend repeats what `vello_cpu` 0.5.0 does with geometry: its flattening tolerance (`TOL` in `vello_common`), how it scales the stroke expansion tolerance, and how its glyph renderer reads outlines.
+  Upgrading `vello_cpu` or `vello_common` means checking these again and re-running the `project_cpu_gpu_` tests.
