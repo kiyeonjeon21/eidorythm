@@ -42,10 +42,12 @@ jsonschema = { version = "0.65.0", default-features = false }
 clap = "4.6.10"
 
 eidorythm-eval = { version = "0.1.0", path = "crates/eidorythm-eval" }
-# The CLI renders on the CPU backend only; crates that want the GPU backend
-# enable its `gpu` feature themselves.
+# Without default features, so the GPU backend is opt-in everywhere: the SDK
+# forwards its `gpu` feature to eidorythm-render, and the CLI enables the SDK's
+# by default. A CPU-only build therefore carries no GPU dependency.
 eidorythm-render = { version = "0.1.0", path = "crates/eidorythm-render", default-features = false }
 eidorythm-scene = { version = "0.1.0", path = "crates/eidorythm-scene" }
+eidorythm-sdk = { version = "0.1.0", path = "crates/eidorythm-sdk", default-features = false }
 eidorythm-time = { version = "0.1.0", path = "crates/eidorythm-time" }
 
 [workspace.lints.rust]

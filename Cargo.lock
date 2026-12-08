@@ -475,6 +475,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "eidorythm-sdk"
+version = "0.1.0"
+dependencies = [
+ "eidorythm-eval",
+ "eidorythm-render",
+ "eidorythm-scene",
+ "eidorythm-time",
+]
+
+[[package]]
 name = "eidorythm-time"
 version = "0.1.0"
 dependencies = [

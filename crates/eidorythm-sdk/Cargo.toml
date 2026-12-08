@@ -1,0 +1,21 @@
+[package]
+name = "eidorythm-sdk"
+description = "Loads, evaluates and renders Eidorythm projects to PNG frames, PNG sequences and MP4 video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# The GPU backend (Vello on wgpu). Without it every render runs on the CPU.
+gpu = ["eidorythm-render/gpu"]
+
+[dependencies]
+eidorythm-eval = { workspace = true }
+eidorythm-render = { workspace = true }
+eidorythm-scene = { workspace = true }
+eidorythm-time = { workspace = true }
+
+[lints]
+workspace = true

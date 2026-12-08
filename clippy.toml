@@ -3,3 +3,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# Proper names written in prose, not code; ".." keeps clippy's default list.
+doc-valid-idents = ["FFmpeg", ".."]

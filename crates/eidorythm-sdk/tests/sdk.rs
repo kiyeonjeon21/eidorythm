@@ -1,0 +1,588 @@
+//! The SDK facade: loading, export planning, PNG sequence and MP4 export, and
+//! FFmpeg discovery. Every render here runs on the CPU backend; no test opens
+//! a GPU device.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use eidorythm_sdk::{
+    Backend, BackendChoice, BackendKind, Diagnostic, Duration, ErrorCode, ExportOptions,
+    ExportPlan, ExportRange, FrameRate, MAX_FRAMES, OutputFormat, Project, Timestamp, evaluate,
+    export_mp4, export_png_sequence, find_ffmpeg, find_ffmpeg_in, load_project, plan_export,
+    render_frame, write_png_file,
+};
+
+/// A fresh, empty scratch directory for one test.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("eidorythm-sdk")
+        .join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn flagship() -> Project {
+    load_project(&repository().join("examples/flagship.eido")).unwrap()
+}
+
+/// A small project with an image asset: composition `main`, 160x96, 30 fps,
+/// one second.
+fn image_fixture() -> (Project, PathBuf) {
+    let dir = repository().join("fixtures/golden");
+    (load_project(&dir.join("image.eido")).unwrap(), dir)
+}
+
+fn plan(project: &Project, options: &ExportOptions, format: OutputFormat) -> ExportPlan {
+    plan_export(project, options, format).unwrap()
+}
+
+fn plan_error(project: &Project, options: &ExportOptions, format: OutputFormat) -> Diagnostic {
+    plan_export(project, options, format).unwrap_err()
+}
+
+fn range(range: ExportRange) -> ExportOptions {
+    ExportOptions {
+        range,
+        ..ExportOptions::default()
+    }
+}
+
+fn cpu(width: u32, height: u32) -> Backend {
+    let backend = Backend::select(BackendChoice::Cpu, width, height).unwrap();
+    assert_eq!(backend.info().kind, BackendKind::Cpu);
+    backend
+}
+
+fn sorted_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+fn frame_names(frames: std::ops::Range<u64>) -> Vec<String> {
+    frames.map(|i| format!("frame_{i:06}.png")).collect()
+}
+
+#[test]
+fn load_reports_unreadable_files_and_evaluate_unknown_compositions() {
+    let errors = load_project(Path::new("/nonexistent/eidorythm/project.eido")).unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, ErrorCode::IoError);
+
+    let project = flagship();
+    let scene = evaluate(&project, None, Timestamp::from_secs(1)).unwrap();
+    assert_eq!(scene.composition, "flagship");
+    let err = evaluate(&project, Some("nope"), Timestamp::ZERO).unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownComposition);
+    let err = evaluate(&project, None, Timestamp::from_secs(10)).unwrap_err();
+    assert_eq!(err.code, ErrorCode::TimeOutOfRange);
+    assert_eq!(err.path, "/compositions/0");
+}
+
+#[test]
+fn output_format_follows_the_extension() {
+    assert_eq!(
+        OutputFormat::from_path(Path::new("a.mp4")),
+        OutputFormat::Mp4
+    );
+    assert_eq!(
+        OutputFormat::from_path(Path::new("dir/A.Mp4")),
+        OutputFormat::Mp4
+    );
+    assert_eq!(
+        OutputFormat::from_path(Path::new("frames")),
+        OutputFormat::PngSequence
+    );
+    assert_eq!(
+        OutputFormat::from_path(Path::new("a.mov")),
+        OutputFormat::PngSequence
+    );
+    assert_eq!(
+        OutputFormat::from_path(Path::new("mp4")),
+        OutputFormat::PngSequence
+    );
+    assert_eq!(OutputFormat::Mp4.as_str(), "mp4");
+    assert_eq!(OutputFormat::PngSequence.as_str(), "png_sequence");
+}
+
+#[test]
+fn plans_count_frames_exactly() {
+    let project = flagship();
+    let whole = plan(&project, &ExportOptions::default(), OutputFormat::Mp4);
+    assert_eq!(whole.composition(), "flagship");
+    assert_eq!((whole.width(), whole.height()), (1920, 1080));
+    assert_eq!(whole.frame_rate(), FrameRate::FPS_30);
+    assert_eq!((whole.first_frame(), whole.frame_count()), (0, 300));
+    assert_eq!(whole.format(), OutputFormat::Mp4);
+
+    let at = |frame_rate: FrameRate, range: ExportRange| {
+        let options = ExportOptions {
+            frame_rate: Some(frame_rate),
+            range,
+            ..ExportOptions::default()
+        };
+        let plan = plan(&project, &options, OutputFormat::PngSequence);
+        (plan.first_frame(), plan.frame_count())
+    };
+    assert_eq!(at(FrameRate::FPS_60, ExportRange::Whole), (0, 600));
+    // 10 s at 30000/1001 is 299.7 frames, so 300 start before the end.
+    assert_eq!(at(FrameRate::NTSC_30, ExportRange::Whole), (0, 300));
+    let half: Duration = "1/2".parse().unwrap();
+    assert_eq!(at(FrameRate::FPS_30, ExportRange::Duration(half)), (0, 15));
+    assert_eq!(at(FrameRate::FPS_60, ExportRange::Duration(half)), (0, 30));
+    // 0.5 s at 30000/1001 is 14.985 frames.
+    assert_eq!(at(FrameRate::NTSC_30, ExportRange::Duration(half)), (0, 15));
+    let whole_duration = Duration::from_secs(10);
+    assert_eq!(
+        at(FrameRate::FPS_30, ExportRange::Duration(whole_duration)),
+        (0, 300)
+    );
+    assert_eq!(
+        at(
+            FrameRate::FPS_30,
+            ExportRange::Frames { start: 60, end: 84 }
+        ),
+        (60, 24)
+    );
+    assert_eq!(
+        at(
+            FrameRate::FPS_30,
+            ExportRange::Frames {
+                start: 299,
+                end: 300
+            }
+        ),
+        (299, 1)
+    );
+    assert_eq!(
+        at(
+            FrameRate::FPS_60,
+            ExportRange::Frames {
+                start: 590,
+                end: 600
+            }
+        ),
+        (590, 10)
+    );
+
+    let sized = ExportOptions {
+        size: Some((480, 270)),
+        composition: Some("flagship".to_owned()),
+        ..ExportOptions::default()
+    };
+    let sized = plan(&project, &sized, OutputFormat::PngSequence);
+    assert_eq!((sized.width(), sized.height()), (480, 270));
+}
+
+#[test]
+fn plans_refuse_bad_exports() {
+    let project = flagship();
+    let code = |options: &ExportOptions, format| plan_error(&project, options, format).code;
+
+    let unknown = ExportOptions {
+        composition: Some("nope".to_owned()),
+        ..ExportOptions::default()
+    };
+    assert_eq!(
+        code(&unknown, OutputFormat::PngSequence),
+        ErrorCode::UnknownComposition
+    );
+
+    for size in [(6144, 6144), (0, 10), (8193, 2)] {
+        let options = ExportOptions {
+            size: Some(size),
+            ..ExportOptions::default()
+        };
+        assert_eq!(
+            code(&options, OutputFormat::PngSequence),
+            ErrorCode::LimitCanvasSize,
+            "{size:?}"
+        );
+    }
+
+    let odd = ExportOptions {
+        size: Some((481, 271)),
+        ..ExportOptions::default()
+    };
+    let err = plan_error(&project, &odd, OutputFormat::Mp4);
+    assert_eq!(err.code, ErrorCode::ValueOutOfRange);
+    assert!(err.message.contains("even"), "{}", err.message);
+    assert_eq!(
+        plan(&project, &odd, OutputFormat::PngSequence).frame_count(),
+        300
+    );
+    let odd_height = ExportOptions {
+        size: Some((480, 271)),
+        ..ExportOptions::default()
+    };
+    assert_eq!(
+        code(&odd_height, OutputFormat::Mp4),
+        ErrorCode::ValueOutOfRange
+    );
+
+    for bad in [
+        ExportRange::Frames {
+            start: 290,
+            end: 301,
+        },
+        ExportRange::Frames {
+            start: 300,
+            end: 301,
+        },
+        ExportRange::Frames { start: 5, end: 5 },
+        ExportRange::Frames { start: 6, end: 5 },
+        ExportRange::Duration(Duration::ZERO),
+        ExportRange::Duration("-1".parse().unwrap()),
+        ExportRange::Duration("10.001".parse().unwrap()),
+    ] {
+        assert_eq!(
+            code(&range(bad), OutputFormat::PngSequence),
+            ErrorCode::TimeOutOfRange,
+            "{bad:?}"
+        );
+    }
+
+    // 10 s at 100000 fps is a million frames.
+    let too_many = ExportOptions {
+        frame_rate: Some(FrameRate::new(100_000, 1).unwrap()),
+        ..ExportOptions::default()
+    };
+    assert_eq!(
+        code(&too_many, OutputFormat::PngSequence),
+        ErrorCode::LimitFrameCount
+    );
+    let at_limit = ExportOptions {
+        frame_rate: Some(FrameRate::new(100_000, 1).unwrap()),
+        range: ExportRange::Frames {
+            start: 0,
+            end: MAX_FRAMES,
+        },
+        ..ExportOptions::default()
+    };
+    assert_eq!(
+        plan(&project, &at_limit, OutputFormat::PngSequence).frame_count(),
+        MAX_FRAMES
+    );
+
+    let overflow = ExportOptions {
+        frame_rate: Some(FrameRate::new(i64::MAX, 1).unwrap()),
+        ..ExportOptions::default()
+    };
+    assert_eq!(
+        code(&overflow, OutputFormat::PngSequence),
+        ErrorCode::TimeOverflow
+    );
+}
+
+#[test]
+fn cpu_selection_refuses_oversized_canvases() {
+    let err = Backend::select(BackendChoice::Cpu, 6144, 6144).unwrap_err();
+    assert_eq!(err.code, ErrorCode::LimitCanvasSize);
+    assert_eq!(cpu(64, 48).info().name, "vello_cpu");
+}
+
+/// Without the `gpu` feature an explicit GPU request fails and `auto` renders
+/// on the CPU; with it, this test would open a device, so it does not run.
+#[cfg(not(feature = "gpu"))]
+#[test]
+fn without_the_feature_gpu_is_unavailable_and_auto_uses_the_cpu() {
+    let err = Backend::select(BackendChoice::Gpu, 64, 48).unwrap_err();
+    assert_eq!(err.code, ErrorCode::BackendUnavailable);
+    assert!(err.message.contains("feature"), "{}", err.message);
+    let auto = Backend::select(BackendChoice::Auto, 64, 48).unwrap();
+    assert_eq!(auto.info().kind, BackendKind::Cpu);
+}
+
+#[test]
+fn sequence_export_writes_the_planned_frames() {
+    let (project, base_dir) = image_fixture();
+    let dir = scratch("sequence").join("nested/frames");
+    let options = range(ExportRange::Frames { start: 3, end: 7 });
+    let plan = plan(&project, &options, OutputFormat::PngSequence);
+    let mut backend = cpu(plan.width(), plan.height());
+    let mut progress = Vec::new();
+    export_png_sequence(
+        &project,
+        &base_dir,
+        &plan,
+        &mut backend,
+        &dir,
+        |done, total| {
+            progress.push((done, total));
+        },
+    )
+    .unwrap();
+    assert_eq!(sorted_names(&dir), frame_names(3..7));
+    assert_eq!(progress, [(1, 4), (2, 4), (3, 4), (4, 4)]);
+
+    // Frame 5 is the scene at 5/30 s, exactly as a single-frame render.
+    let scene = evaluate(&project, Some("main"), "5/30".parse().unwrap()).unwrap();
+    let image = render_frame(&project, &base_dir, &scene, 160, 96, &mut backend).unwrap();
+    let single = dir.parent().unwrap().join("single.png");
+    write_png_file(&single, &image).unwrap();
+    assert_eq!(
+        fs::read(&single).unwrap(),
+        fs::read(dir.join("frame_000005.png")).unwrap()
+    );
+
+    let small = ExportOptions {
+        size: Some((80, 48)),
+        range: ExportRange::Duration("1/2".parse().unwrap()),
+        ..ExportOptions::default()
+    };
+    let small_plan = plan_export(&project, &small, OutputFormat::PngSequence).unwrap();
+    let small_dir = scratch("sequence-small");
+    export_png_sequence(
+        &project,
+        &base_dir,
+        &small_plan,
+        &mut cpu(80, 48),
+        &small_dir,
+        |_, _| {},
+    )
+    .unwrap();
+    assert_eq!(sorted_names(&small_dir), frame_names(0..15));
+    let png = fs::read(small_dir.join("frame_000014.png")).unwrap();
+    assert_eq!(&png[16..24], &[0, 0, 0, 80, 0, 0, 0, 48]);
+}
+
+#[test]
+fn sequence_export_is_deterministic() {
+    let project = flagship();
+    let base_dir = repository().join("examples");
+    let options = ExportOptions {
+        size: Some((192, 108)),
+        frame_rate: Some(FrameRate::FPS_24),
+        range: ExportRange::Frames { start: 48, end: 54 },
+        ..ExportOptions::default()
+    };
+    let plan = plan(&project, &options, OutputFormat::PngSequence);
+    let dirs = [scratch("deterministic-a"), scratch("deterministic-b")];
+    for dir in &dirs {
+        let mut backend = cpu(plan.width(), plan.height());
+        export_png_sequence(&project, &base_dir, &plan, &mut backend, dir, |_, _| {}).unwrap();
+    }
+    let names = sorted_names(&dirs[0]);
+    assert_eq!(names, frame_names(48..54));
+    assert_eq!(names, sorted_names(&dirs[1]));
+    for name in &names {
+        assert_eq!(
+            fs::read(dirs[0].join(name)).unwrap(),
+            fs::read(dirs[1].join(name)).unwrap(),
+            "{name}"
+        );
+    }
+    // The animation moves, so frames differ.
+    assert_ne!(
+        fs::read(dirs[0].join(&names[0])).unwrap(),
+        fs::read(dirs[0].join(&names[5])).unwrap()
+    );
+}
+
+#[test]
+fn sequence_export_reports_missing_assets() {
+    let (project, _) = image_fixture();
+    let dir = scratch("missing-asset");
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 0, end: 2 }),
+        OutputFormat::PngSequence,
+    );
+    let err = export_png_sequence(
+        &project,
+        &dir,
+        &plan,
+        &mut cpu(160, 96),
+        &dir.join("frames"),
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::AssetUnreadable);
+    assert_eq!(err.path, "/assets/0");
+    assert_eq!(sorted_names(&dir.join("frames")), Vec::<String>::new());
+}
+
+#[test]
+fn ffmpeg_is_not_found_in_an_empty_search_path() {
+    assert_eq!(find_ffmpeg_in(Vec::<PathBuf>::new()), None);
+    assert_eq!(find_ffmpeg_in([""]), None);
+    let dir = scratch("no-ffmpeg");
+    // A directory named ffmpeg is not the program.
+    fs::create_dir(dir.join("ffmpeg")).unwrap();
+    assert_eq!(find_ffmpeg_in([&dir]), None);
+}
+
+/// Writes an executable shell script named `ffmpeg` into `dir`.
+#[cfg(unix)]
+fn stand_in_ffmpeg(dir: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fs::create_dir_all(dir).unwrap();
+    let path = dir.join("ffmpeg");
+    fs::write(&path, script).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn ffmpeg_is_the_first_executable_on_the_search_path() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let root = scratch("find-ffmpeg");
+    let not_executable = root.join("a");
+    fs::create_dir_all(&not_executable).unwrap();
+    fs::write(not_executable.join("ffmpeg"), "").unwrap();
+    fs::set_permissions(
+        not_executable.join("ffmpeg"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let first = root.join("b");
+    let second = root.join("c");
+    stand_in_ffmpeg(
+        &first,
+        "#!/bin/sh\necho 'ffmpeg version 8.1 Copyright (c) the FFmpeg developers'\n",
+    );
+    stand_in_ffmpeg(&second, "#!/bin/sh\n");
+    let found = find_ffmpeg_in([&root.join("missing"), &not_executable, &first, &second]).unwrap();
+    assert_eq!(found.path(), first.join("ffmpeg"));
+    assert_eq!(found.version().as_deref(), Some("8.1"));
+    let silent = find_ffmpeg_in([&second]).unwrap();
+    assert_eq!(silent.version(), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failing_encoder_leaves_no_output() {
+    let (project, base_dir) = image_fixture();
+    let dir = scratch("failing-ffmpeg");
+    // Writes to its output path, as a real encoder would, then fails.
+    stand_in_ffmpeg(
+        &dir.join("bin"),
+        "#!/bin/sh\nfor last; do :; done\necho partial > \"$last\"\necho 'stand-in encoder: unsupported input' >&2\nexit 3\n",
+    );
+    let ffmpeg = find_ffmpeg_in([dir.join("bin")]).unwrap();
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 0, end: 4 }),
+        OutputFormat::Mp4,
+    );
+
+    let output = dir.join("out.mp4");
+    let err = export_mp4(
+        &project,
+        &base_dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &output,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::FfmpegFailed);
+    assert!(
+        err.message.contains("stand-in encoder: unsupported input"),
+        "{}",
+        err.message
+    );
+    assert_eq!(sorted_names(&dir), ["bin"]);
+
+    // An existing output stays as it was.
+    let existing = dir.join("existing.mp4");
+    fs::write(&existing, "keep").unwrap();
+    let err = export_mp4(
+        &project,
+        &base_dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &existing,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::FfmpegFailed);
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "keep");
+    assert_eq!(sorted_names(&dir), ["bin", "existing.mp4"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_render_error_stops_the_encoder_and_leaves_no_output() {
+    let (project, _) = image_fixture();
+    let dir = scratch("render-error-ffmpeg");
+    // Reads all input and would succeed.
+    stand_in_ffmpeg(
+        &dir.join("bin"),
+        "#!/bin/sh\nfor last; do :; done\ncat > \"$last\"\n",
+    );
+    let ffmpeg = find_ffmpeg_in([dir.join("bin")]).unwrap();
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 0, end: 2 }),
+        OutputFormat::Mp4,
+    );
+    let output = dir.join("out.mp4");
+    // The assets are looked for in the wrong directory.
+    let err = export_mp4(
+        &project,
+        &dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &output,
+        |_, _| {},
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::AssetUnreadable);
+    assert_eq!(sorted_names(&dir), ["bin"]);
+}
+
+#[test]
+fn mp4_export_encodes_with_the_real_ffmpeg() {
+    let Some(ffmpeg) = find_ffmpeg() else {
+        // Written to the real stderr, not the captured test output, so the
+        // skip is visible in a normal `cargo test` run.
+        let _ = writeln!(
+            std::io::stderr(),
+            "SKIPPED mp4_export_encodes_with_the_real_ffmpeg: no ffmpeg on PATH"
+        );
+        return;
+    };
+    let (project, base_dir) = image_fixture();
+    let dir = scratch("real-ffmpeg");
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 0, end: 6 }),
+        OutputFormat::Mp4,
+    );
+    let output = dir.join("tiny.mp4");
+    let mut progress = 0;
+    export_mp4(
+        &project,
+        &base_dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &output,
+        |done, total| {
+            assert_eq!(total, 6);
+            progress = done;
+        },
+    )
+    .unwrap();
+    assert_eq!(progress, 6);
+    let bytes = fs::read(&output).unwrap();
+    assert_eq!(&bytes[4..8], b"ftyp", "not an MP4");
+    assert_eq!(sorted_names(&dir), ["tiny.mp4"]);
+}
