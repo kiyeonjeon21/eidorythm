@@ -1,6 +1,6 @@
 # Eidorythm
 
-Eidorythm is at milestone M1: the foundations of a Rust media renderer.
+Eidorythm is at milestone M2: on top of the M1 foundations of a Rust media renderer, it has a versioned project file format and a command-line tool to create, validate and describe projects.
 
 ## What exists
 
@@ -8,8 +8,12 @@ Eidorythm is at milestone M1: the foundations of a Rust media renderer.
 - `crates/eidorythm-render`: a backend-independent draw list, a `Renderer` trait, a CPU backend on `vello_cpu`, and an offscreen GPU backend on Vello and wgpu behind the `gpu` cargo feature (on by default).
 - Text is shaped by Parley from the bundled Inter font in `fixtures/fonts`.
 - A `probe` example renders one fixed scene on both backends and compares them.
+- `crates/eidorythm-scene`: the `.eido` Media IR, a versioned JSON project format with assets, compositions and eight node kinds, strict loading, semantic validation with structured errors and resource limits, canonical lossless saving, and a JSON Schema generated from the data model.
+- `crates/eidorythm-cli`: the `eidorythm` command-line tool over `eidorythm-scene`.
+- Valid and deliberately broken example projects in `fixtures/projects`.
 
 Neither backend opens a window.
+Projects are data only so far: nothing evaluates keyframes or renders a project yet, and the CLI does not use the GPU.
 The rendering stack, its versions and licenses, and the CPU-versus-GPU tolerance are recorded in `docs/adr/0001-rendering-stack.md`.
 
 ## Checks
@@ -26,6 +30,30 @@ The comparison at the largest accepted canvas, 4096 by 4096, is opt-in because i
 ```sh
 cargo test -p eidorythm-render --test gpu_compare -- --ignored
 ```
+
+## CLI
+
+```sh
+cargo run -p eidorythm-cli -- init my-project
+cargo run -p eidorythm-cli -- validate fixtures/projects/valid/comprehensive.eido --json
+cargo run -p eidorythm-cli -- inspect fixtures/projects/valid/comprehensive.eido --json
+cargo run -p eidorythm-cli -- tree fixtures/projects/valid/comprehensive.eido
+cargo run -p eidorythm-cli -- schema
+```
+
+- `init <dir>`: creates `<dir>` if needed and writes a small starter project to `<dir>/project.eido` in canonical form; an existing file is never overwritten.
+- `validate <file>`: loads and checks a project and reports every problem found; with `--json` it prints `{"valid": .., "errors": [..]}`.
+- `inspect <file>`: lists the assets and, for each composition, its canvas size, frame rate, duration, frame count and every node with its id and kind.
+- `tree <file>`: prints each composition and its nodes as an indented hierarchy, or as nested JSON with `--json`.
+- `schema`: prints the JSON Schema of the `.eido` format.
+
+`init`, `validate`, `inspect` and `tree` take `--json`, which makes them print exactly one JSON document on stdout, also on failure.
+A failure is `{"errors": [..]}` (with `"valid": false` for `validate`), and each error has a `code`, a JSON Pointer `path`, a `node_id` (or `null`) and a `message`.
+Without `--json`, problems are printed on stderr as `error[code] path (node "id"): message` lines.
+
+The CLI exits 0 on success, 1 when the project is invalid or a file cannot be read or written, and 2 for bad arguments.
+
+The format, its error codes and limits are described in `docs/MEDIA_IR.md`, and how time is stored in `docs/TEMPORAL_MODEL.md`.
 
 ## Probe
 

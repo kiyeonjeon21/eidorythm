@@ -1,0 +1,96 @@
+//! `eidorythm`: creates, validates and describes `.eido` projects.
+//!
+//! Every command that reads a project loads and validates it first, so a
+//! command either succeeds on a valid project or reports why the project is
+//! invalid. With `--json` a command prints exactly one JSON document on
+//! stdout, success or failure; otherwise problems go to stderr as
+//! `error[code] path (node "id"): message` lines.
+//!
+//! Exit codes: 0 on success, 1 for an invalid project or a file that cannot
+//! be read or written, 2 for bad arguments.
+
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod commands;
+mod report;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+use crate::report::FailureForm;
+
+/// Creates, validates and describes Eidorythm `.eido` projects.
+#[derive(Debug, Parser)]
+#[command(name = "eidorythm", version)]
+struct Cli {
+    /// The command to run.
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// The `eidorythm` commands.
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Creates `<DIR>/project.eido` with a small starter project.
+    ///
+    /// The directory is created if it is missing. An existing project file is
+    /// never overwritten.
+    Init {
+        /// The directory to create the project in.
+        dir: PathBuf,
+        /// Prints the result as one JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Checks a project file and reports every problem found.
+    Validate {
+        /// The `.eido` file to check.
+        file: PathBuf,
+        /// Prints `{"valid": .., "errors": [..]}` on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Summarizes a project: assets, compositions and every node.
+    Inspect {
+        /// The `.eido` file to describe.
+        file: PathBuf,
+        /// Prints the summary as one JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Prints the compositions of a project and their node hierarchy.
+    Tree {
+        /// The `.eido` file to describe.
+        file: PathBuf,
+        /// Prints the hierarchy as one nested JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Prints the JSON Schema of the `.eido` format.
+    Schema,
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Command::Init { dir, json } => {
+            report::report(&commands::init(&dir), json, FailureForm::Errors)
+        }
+        Command::Validate { file, json } => {
+            report::report(&commands::validate(&file), json, FailureForm::Validation)
+        }
+        Command::Inspect { file, json } => {
+            report::report(&commands::inspect(&file), json, FailureForm::Errors)
+        }
+        Command::Tree { file, json } => {
+            report::report(&commands::tree(&file), json, FailureForm::Errors)
+        }
+        // The schema is JSON already, so there is no separate `--json` form.
+        Command::Schema => report::report(
+            &Ok::<_, Vec<_>>(commands::schema()),
+            false,
+            FailureForm::Errors,
+        ),
+    }
+}

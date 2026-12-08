@@ -37,6 +37,11 @@ serde_path_to_error = "0.1.20"
 # features, so no HTTP or file reference resolver.
 jsonschema = { version = "0.65.0", default-features = false }
 
+# Command-line parsing for the eidorythm binary; the crate adds the derive
+# feature.
+clap = "4.6.10"
+
+eidorythm-scene = { version = "0.1.0", path = "crates/eidorythm-scene" }
 eidorythm-time = { version = "0.1.0", path = "crates/eidorythm-time" }
 
 [workspace.lints.rust]

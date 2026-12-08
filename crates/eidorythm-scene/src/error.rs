@@ -6,7 +6,8 @@ use serde::Serialize;
 
 /// What went wrong, as a stable machine-readable code.
 ///
-/// The first group of codes comes from loading ([`crate::load_str`]), the rest
+/// [`ErrorCode::IoError`] is for callers that read the document from a file;
+/// the next group of codes comes from loading ([`crate::load_str`]), the rest
 /// from semantic validation ([`crate::validate`]).
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
@@ -14,6 +15,10 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
+    /// A file could not be read or written, for example because it does not
+    /// exist or already exists. [`crate::load_str`] never returns it; tools
+    /// that work with files do.
+    IoError,
     /// The input is not well-formed JSON.
     InvalidJson,
     /// The document's `version` is missing or is not [`crate::FORMAT_VERSION`].
@@ -66,6 +71,7 @@ pub enum ErrorCode {
 impl ErrorCode {
     /// Every code, in declaration order.
     pub const ALL: &'static [Self] = &[
+        Self::IoError,
         Self::InvalidJson,
         Self::UnsupportedVersion,
         Self::UnknownField,
@@ -92,6 +98,7 @@ impl ErrorCode {
     /// The code as written in JSON output, for example `"unknown_field"`.
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::IoError => "io_error",
             Self::InvalidJson => "invalid_json",
             Self::UnsupportedVersion => "unsupported_version",
             Self::UnknownField => "unknown_field",
@@ -192,7 +199,8 @@ mod tests {
         // A new variant must be added to `ALL`: this match fails to compile
         // until it is handled, and the count below must then be raised.
         let _ = |code: ErrorCode| match code {
-            ErrorCode::InvalidJson
+            ErrorCode::IoError
+            | ErrorCode::InvalidJson
             | ErrorCode::UnsupportedVersion
             | ErrorCode::UnknownField
             | ErrorCode::InvalidStructure
@@ -214,7 +222,7 @@ mod tests {
             | ErrorCode::LimitCanvasSize
             | ErrorCode::LimitFrameCount => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 21);
+        assert_eq!(ErrorCode::ALL.len(), 22);
     }
 
     #[test]
