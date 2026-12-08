@@ -25,6 +25,8 @@ nix = { workspace = true }
 # Reading the structured data and edit files of the examples and tests.
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+# The flagship benchmarks of `cargo bench`, on the CPU backend only.
+criterion = { workspace = true }
 
 # These two demos carry `#[cfg(test)]` checks of their output (contrast of
 # every variation, tick labels against their gridlines); `test = true` makes
@@ -36,6 +38,11 @@ test = true
 [[example]]
 name = "demo_e_variations"
 test = true
+
+# Criterion runs its own main, so the bench has no libtest harness.
+[[bench]]
+name = "flagship"
+harness = false
 
 [lints]
 workspace = true
