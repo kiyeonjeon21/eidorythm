@@ -53,8 +53,9 @@ fn flagship(c: &mut Criterion) {
     let base_dir = Path::new("");
 
     let mut group = c.benchmark_group("flagship");
-    // A 1080p CPU frame takes tens of milliseconds, so a few seconds of
-    // measurement per benchmark keeps the whole `cargo bench` short.
+    // A 1080p CPU frame renders in about a millisecond here, so a few
+    // seconds of measurement per benchmark is plenty and keeps the whole
+    // `cargo bench` short.
     group
         .sample_size(30)
         .warm_up_time(StdDuration::from_secs(1))

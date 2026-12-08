@@ -38,20 +38,20 @@ fn base_dir(file: &Path) -> &Path {
     file.parent().unwrap_or_else(|| Path::new(""))
 }
 
+/// Creates `dir` and any missing directories above it.
+fn create_dir(dir: &Path) -> Result<(), Vec<Diagnostic>> {
+    fs::create_dir_all(dir).map_err(|err| {
+        vec![io_error(format!(
+            "cannot create the directory {}: {err}",
+            dir.display()
+        ))]
+    })
+}
+
 /// Creates the missing directories above the output file `output`, as
 /// `render` creates the directory of a PNG sequence.
 fn create_parent_dir(output: &Path) -> Result<(), Vec<Diagnostic>> {
-    match output.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => {
-            fs::create_dir_all(parent).map_err(|err| {
-                vec![io_error(format!(
-                    "cannot create the directory {}: {err}",
-                    parent.display()
-                ))]
-            })
-        }
-        _ => Ok(()),
-    }
+    output.parent().map_or(Ok(()), create_dir)
 }
 
 /// The output of `init`.
@@ -72,12 +72,7 @@ impl Output for Created {
 /// error.
 pub fn init(dir: &Path) -> Result<Created, Vec<Diagnostic>> {
     let text = to_canonical_string(&Project::starter()).map_err(|err| vec![save_error(err)])?;
-    fs::create_dir_all(dir).map_err(|err| {
-        vec![io_error(format!(
-            "cannot create the directory {}: {err}",
-            dir.display()
-        ))]
-    })?;
+    create_dir(dir)?;
     let path = dir.join(PROJECT_FILE);
     let mut file = OpenOptions::new()
         .write(true)

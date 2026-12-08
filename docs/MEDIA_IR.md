@@ -362,7 +362,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 
 | Code | Reported by | Meaning |
 | --- | --- | --- |
-| `io_error` | command-line tool | A file could not be read or written, for example a missing project file, an existing file `init` would overwrite, a `frame` or `render` output path whose directory is missing or that is a directory, or a temporary directory `benchmark` cannot create for its MP4 measurement. |
+| `io_error` | command-line tool | A file could not be read or written, for example a missing project file, an existing file `init` would overwrite, a `frame` or `render` output path that is a directory or lies under a regular file where a directory belongs, or a temporary directory `benchmark` cannot create for its MP4 measurement. |
 | `invalid_json` | loading | The input is not well-formed JSON, has trailing content, or contains a number too large for a 64-bit float. |
 | `unsupported_version` | loading | The document's `version` is missing or is not `1`. |
 | `unknown_field` | loading | An object has a member the format does not define. |
