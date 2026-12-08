@@ -1,0 +1,68 @@
+{
+  "workload": {
+    "project": "flagship",
+    "composition": "flagship",
+    "width": 1920,
+    "height": 1080,
+    "frame_rate": "30",
+    "frames": 60,
+    "edit_samples": 20
+  },
+  "backend": {
+    "name": "vello_cpu",
+    "kind": "cpu"
+  },
+  "initialization": {
+    "samples": 1,
+    "load_validate_ms": 1.342042,
+    "backend_ms": 0.003291,
+    "assets_ms": 0.002542,
+    "total_ms": 1.347875
+  },
+  "time_to_first_frame_ms": 2.704709,
+  "evaluation": {
+    "samples": 60,
+    "mean_ms": 0.006108,
+    "median_ms": 0.005625,
+    "min_ms": 0.0045,
+    "max_ms": 0.01125
+  },
+  "render": {
+    "samples": 60,
+    "mean_ms": 1.072336,
+    "median_ms": 1.135459,
+    "min_ms": 0.762125,
+    "max_ms": 1.345625,
+    "frames_per_second": 932.5435311320333
+  },
+  "encoding": {
+    "png": {
+      "samples": 60,
+      "mean_ms": 9.776451,
+      "median_ms": 9.472771,
+      "min_ms": 6.546041,
+      "max_ms": 13.370375
+    },
+    "mp4": {
+      "status": "measured",
+      "frames": 60,
+      "total_ms": 389.426,
+      "render_ms": 77.099084,
+      "encode_ms": 312.326916
+    }
+  },
+  "incremental_edit": {
+    "samples": 20,
+    "mean_ms": 2.883146,
+    "median_ms": 2.855792,
+    "min_ms": 2.785916,
+    "max_ms": 3.234959,
+    "apply_ms": 1.678162,
+    "evaluate_ms": 0.005408,
+    "render_ms": 1.199575
+  },
+  "peak_rss_bytes": 37617664,
+  "gpu": {
+    "status": "not_requested"
+  }
+}
