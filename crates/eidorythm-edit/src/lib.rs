@@ -18,6 +18,8 @@
 //!   strictly: unknown operations and unknown members are rejected.
 //! - [`edit_json_schema`] is the JSON Schema of the JSON form, generated from
 //!   the types, for tools and agents that write edits.
+//! - [`diff`] lists the structured differences between two projects, with
+//!   nodes, assets and compositions matched by id.
 //!
 //! ```
 //! use eidorythm_edit::{EditHistory, apply_batch, parse_batch};
@@ -53,6 +55,7 @@
 
 mod apply;
 mod batch;
+mod diff;
 mod history;
 mod operation;
 mod property;
@@ -60,6 +63,7 @@ mod schema;
 
 pub use apply::apply_batch;
 pub use batch::{EditBatch, batch_to_string, parse_batch};
+pub use diff::{Change, ChangeKind, diff};
 pub use history::EditHistory;
 pub use operation::EditOperation;
 pub use property::PropertyName;
