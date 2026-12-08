@@ -6,8 +6,9 @@
 //! stdout, success or failure; otherwise problems go to stderr as
 //! `error[code] path (node "id"): message` lines.
 //!
-//! Exit codes: 0 on success, 1 for an invalid project or a file that cannot
-//! be read or written, 2 for bad arguments.
+//! Exit codes: 0 on success, 1 for an invalid project, a file that cannot be
+//! read or written, or a project that cannot be evaluated at the requested
+//! time, 2 for bad arguments.
 
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -18,6 +19,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use eidorythm_time::Timestamp;
 
 use crate::report::FailureForm;
 
@@ -53,10 +55,23 @@ enum Command {
         json: bool,
     },
     /// Summarizes a project: assets, compositions and every node.
+    ///
+    /// With `--time`, evaluates one composition at that time instead and
+    /// prints every node with its resolved values, world transform, opacity
+    /// and visibility.
     Inspect {
         /// The `.eido` file to describe.
         file: PathBuf,
-        /// Prints the summary as one JSON document on stdout.
+        /// Evaluates a composition at this exact time in seconds, written as
+        /// an integer (`2`), a fraction (`1001/500`) or a decimal (`2.002`);
+        /// a negative time is written `--time=-1`.
+        #[arg(long)]
+        time: Option<Timestamp>,
+        /// The id of the composition to evaluate; defaults to the first one.
+        #[arg(long, requires = "time")]
+        composition: Option<String>,
+        /// Prints the summary or the evaluated scene as one JSON document on
+        /// stdout.
         #[arg(long)]
         json: bool,
     },
@@ -80,9 +95,22 @@ fn main() -> ExitCode {
         Command::Validate { file, json } => {
             report::report(&commands::validate(&file), json, FailureForm::Validation)
         }
-        Command::Inspect { file, json } => {
-            report::report(&commands::inspect(&file), json, FailureForm::Errors)
-        }
+        Command::Inspect {
+            file,
+            time: None,
+            json,
+            ..
+        } => report::report(&commands::inspect(&file), json, FailureForm::Errors),
+        Command::Inspect {
+            file,
+            time: Some(time),
+            composition,
+            json,
+        } => report::report(
+            &commands::evaluate(&file, composition.as_deref(), time),
+            json,
+            FailureForm::Errors,
+        ),
         Command::Tree { file, json } => {
             report::report(&commands::tree(&file), json, FailureForm::Errors)
         }

@@ -424,7 +424,9 @@ name = "eidorythm-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "eidorythm-eval",
  "eidorythm-scene",
+ "eidorythm-time",
  "serde",
  "serde_json",
 ]

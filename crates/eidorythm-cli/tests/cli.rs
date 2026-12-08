@@ -457,3 +457,213 @@ fn a_closed_stdout_does_not_panic() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert_eq!(stderr(&output), "");
 }
+
+/// Runs `inspect --time <time> --json` on the comprehensive fixture and
+/// returns the evaluated scene.
+fn evaluate_at(time: &str) -> Value {
+    let (file, _) = comprehensive();
+    let output = run(&["inspect", &file, "--time", time, "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{time}: {output:?}");
+    assert_eq!(stderr(&output), "", "{time}");
+    json_stdout(&output)
+}
+
+/// The node with `id` in an evaluated scene.
+fn scene_node<'a>(scene: &'a Value, id: &str) -> &'a Value {
+    scene["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == id)
+        .unwrap_or_else(|| panic!("no node {id} in {scene}"))
+}
+
+#[test]
+fn inspect_time_prints_the_evaluated_scene() {
+    let scene = evaluate_at("1.25");
+    let keys: Vec<&str> = scene
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, ["composition", "height", "nodes", "time", "width"]);
+    assert_eq!(scene["composition"], "main");
+    assert_eq!(scene["time"], "5/4");
+    assert_eq!(scene["width"], 1920);
+    assert_eq!(scene["height"], 1080);
+
+    let caption = scene_node(&scene, "caption");
+    assert_eq!(caption["visible"], true);
+    assert_eq!(caption["opacity"], 0.5);
+    let caption = scene_node(&evaluate_at("1.5"), "caption").clone();
+    assert_eq!(caption["visible"], true);
+    assert_eq!(caption["opacity"], 1.0);
+    for time in ["0.5", "4.5"] {
+        assert_eq!(
+            scene_node(&evaluate_at(time), "caption")["visible"],
+            false,
+            "{time}"
+        );
+    }
+}
+
+#[test]
+fn inspect_time_values_change_between_timestamps() {
+    let at_0 = scene_node(&evaluate_at("0"), "stage").clone();
+    let at_1 = scene_node(&evaluate_at("1"), "stage").clone();
+    let at_2 = scene_node(&evaluate_at("2"), "stage").clone();
+    assert_eq!(at_0["position"]["x"], 560.0);
+    assert_eq!(at_2["position"]["x"], 960.0);
+    let middle = at_1["position"]["x"].as_f64().unwrap();
+    assert!((middle - 760.0).abs() < 1e-6, "{middle}");
+    assert_ne!(at_0["transform"], at_2["transform"]);
+    assert_eq!(at_0["transform"].as_array().unwrap().len(), 6);
+}
+
+#[test]
+fn inspect_time_shows_nested_content_from_its_exact_start() {
+    // At 30000/1001 fps, frame 59 is just before the instance's offset of
+    // 2 s and frame 60 (1001/500 s) is the first frame at or after it.
+    let before = evaluate_at("59059/30000");
+    let title = scene_node(&before, "intro_title");
+    assert_eq!(title["visible"], false);
+    assert_eq!(title["instance_path"], json!(["intro_instance"]));
+    let after = evaluate_at("1001/500");
+    let title = scene_node(&after, "intro_title");
+    assert_eq!(title["visible"], true);
+    assert_eq!(title["local_time"], "1/500");
+}
+
+#[test]
+fn inspect_time_is_exact_and_repeatable() {
+    let (file, _) = comprehensive();
+    let fraction = run(&["inspect", &file, "--time", "1001/500", "--json"]);
+    let decimal = run(&["inspect", &file, "--time", "2.002", "--json"]);
+    assert_eq!(fraction.status.code(), Some(0), "{fraction:?}");
+    assert_eq!(fraction.stdout, decimal.stdout);
+    for args in [
+        &["inspect", &file, "--time", "1.25", "--json"][..],
+        &["inspect", &file, "--time", "1.25"],
+        &["inspect", &file, "--time", "1", "--composition", "intro"],
+    ] {
+        let first = run(args);
+        let second = run(args);
+        assert_eq!(first.status.code(), Some(0), "{args:?}: {first:?}");
+        assert_eq!(first.stdout, second.stdout, "{args:?}");
+        assert_eq!(first.stderr, second.stderr, "{args:?}");
+    }
+}
+
+#[test]
+fn inspect_time_reports_evaluation_errors() {
+    let (file, _) = comprehensive();
+    for (args, code, path) in [
+        (
+            &["--time", "10"][..],
+            "time_out_of_range",
+            "/compositions/0",
+        ),
+        (&["--time=-1"], "time_out_of_range", "/compositions/0"),
+        (
+            &["--time", "1", "--composition", "nope"],
+            "unknown_composition",
+            "",
+        ),
+    ] {
+        let mut json_args = vec!["inspect", file.as_str(), "--json"];
+        json_args.extend_from_slice(args);
+        let output = run(&json_args);
+        assert!(!stderr(&output).contains("panicked"), "{output:?}");
+        let errors = json_errors(&output, false);
+        assert_eq!(errors.len(), 1, "{args:?}: {errors:?}");
+        assert_eq!(errors[0]["code"], code, "{args:?}");
+        assert_eq!(errors[0]["path"], path, "{args:?}");
+        assert_eq!(errors[0]["node_id"], Value::Null, "{args:?}");
+        assert!(
+            !errors[0]["message"].as_str().unwrap().is_empty(),
+            "{args:?}"
+        );
+
+        let mut text_args = vec!["inspect", file.as_str()];
+        text_args.extend_from_slice(args);
+        let output = run(&text_args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+        let lines: Vec<&str> = stderr(&output).lines().collect();
+        assert_eq!(lines.len(), 1, "{args:?}: {lines:?}");
+        assert!(
+            lines[0].starts_with(&format!("error[{code}] ")),
+            "{lines:?}"
+        );
+    }
+}
+
+#[test]
+fn inspect_time_rejects_bad_arguments() {
+    let (file, _) = comprehensive();
+    for args in [
+        &["inspect", &file, "--time", "abc", "--json"][..],
+        &["inspect", &file, "--time", "1.5e3"],
+        &["inspect", &file, "--composition", "main"],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+        assert!(!stderr(&output).contains("panicked"), "{args:?}");
+    }
+}
+
+#[test]
+fn inspect_time_text_lists_every_node() {
+    let (file, _) = comprehensive();
+    let scene = evaluate_at("1.25");
+    let output = run(&["inspect", &file, "--time", "1.25"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let text = stdout(&output);
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("composition main at 5/4 s, 1920x1080, 9 nodes")
+    );
+    let nodes = scene["nodes"].as_array().unwrap();
+    let lines: Vec<&str> = lines.collect();
+    assert_eq!(lines.len(), nodes.len(), "{text}");
+    for (line, node) in lines.iter().zip(nodes) {
+        let mut name = format!(
+            "  {} {}",
+            node["kind"].as_str().unwrap(),
+            node["id"].as_str().unwrap()
+        );
+        let path: Vec<&str> = node["instance_path"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_str().unwrap())
+            .collect();
+        if !path.is_empty() {
+            name.push_str(&format!(" (in {})", path.join("/")));
+        }
+        let visibility = if node["visible"] == true {
+            "visible"
+        } else {
+            "hidden"
+        };
+        assert!(
+            line.starts_with(&format!(
+                "{name}: {visibility}, opacity {}, transform [",
+                node["opacity"].as_f64().unwrap()
+            )),
+            "{line}"
+        );
+    }
+    assert!(
+        text.contains("  text caption: visible, opacity 0.5, "),
+        "{text}"
+    );
+    assert!(
+        text.contains("  text intro_title (in intro_instance): hidden, "),
+        "{text}"
+    );
+}

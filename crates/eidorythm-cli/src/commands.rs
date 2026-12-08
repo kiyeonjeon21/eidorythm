@@ -6,10 +6,12 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
+use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
 use eidorythm_scene::{
-    Asset, AssetKind, Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Node, NodeContent,
-    Project, SaveError, json_schema, load_and_validate, to_canonical_string,
+    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Node,
+    NodeContent, Project, SaveError, Size, json_schema, load_and_validate, to_canonical_string,
 };
+use eidorythm_time::Timestamp;
 use serde::Serialize;
 
 use crate::report::Output;
@@ -310,6 +312,165 @@ fn kind_name(content: &NodeContent) -> &'static str {
         NodeContent::Image(_) => "image",
         NodeContent::Composition(_) => "composition",
     }
+}
+
+/// The output of `inspect --time`: a composition evaluated at one time.
+///
+/// The JSON form is the evaluated scene itself.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct Evaluation(EvaluatedScene);
+
+impl Output for Evaluation {
+    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
+        let scene = &self.0;
+        writeln!(
+            out,
+            "composition {} at {} s, {}x{}, {}",
+            scene.composition,
+            scene.time,
+            scene.width,
+            scene.height,
+            count(scene.nodes.len(), "node"),
+        )?;
+        for node in &scene.nodes {
+            write_evaluated_node(out, node)?;
+        }
+        Ok(())
+    }
+}
+
+/// Writes one evaluated node as one line: kind, id, visibility, opacity,
+/// world transform and the kind-specific values.
+fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result<()> {
+    let kind = match &node.content {
+        EvaluatedContent::Group => "group",
+        EvaluatedContent::Rect(_) => "rect",
+        EvaluatedContent::RoundedRect(_) => "rounded_rect",
+        EvaluatedContent::Ellipse(_) => "ellipse",
+        EvaluatedContent::Path(_) => "path",
+        EvaluatedContent::Text(_) => "text",
+        EvaluatedContent::Image(_) => "image",
+        EvaluatedContent::Composition(_) => "composition",
+    };
+    write!(out, "  {kind} {}", node.id)?;
+    if !node.instance_path.is_empty() {
+        write!(out, " (in {})", node.instance_path.join("/"))?;
+    }
+    let [a, b, c, d, e, f] = node.transform;
+    write!(
+        out,
+        ": {}, opacity {}, transform [{a} {b} {c} {d} {e} {f}]",
+        if node.visible { "visible" } else { "hidden" },
+        node.opacity,
+    )?;
+    match &node.content {
+        EvaluatedContent::Group => {}
+        EvaluatedContent::Rect(shape) | EvaluatedContent::Ellipse(shape) => {
+            write!(out, ", size {}", size_text(shape.size))?;
+            write_paint(out, shape.fill, shape.stroke)?;
+        }
+        EvaluatedContent::RoundedRect(shape) => {
+            write!(
+                out,
+                ", size {}, corner radius {}",
+                size_text(shape.size),
+                shape.corner_radius
+            )?;
+            write_paint(out, shape.fill, shape.stroke)?;
+        }
+        EvaluatedContent::Path(path) => {
+            write!(out, ", {}", count(path.commands.len(), "command"))?;
+            write_paint(out, path.fill, path.stroke)?;
+        }
+        EvaluatedContent::Text(text) => write!(
+            out,
+            ", text {:?}, font {}, size {}, color {}",
+            text.text,
+            text.font.as_deref().unwrap_or("(built-in)"),
+            text.font_size,
+            color_text(text.color),
+        )?,
+        EvaluatedContent::Image(image) => write!(
+            out,
+            ", asset {}, size {}",
+            image.asset,
+            size_text(image.size)
+        )?,
+        EvaluatedContent::Composition(instance) => {
+            write!(out, ", composition {}", instance.composition)?;
+        }
+    }
+    writeln!(out)
+}
+
+/// Writes the fill and stroke of a shape.
+fn write_paint(
+    out: &mut dyn Write,
+    fill: Option<Color>,
+    stroke: Option<EvaluatedStroke>,
+) -> io::Result<()> {
+    match fill {
+        Some(color) => write!(out, ", fill {}", color_text(color))?,
+        None => write!(out, ", no fill")?,
+    }
+    match stroke {
+        Some(stroke) => write!(
+            out,
+            ", stroke {} width {}",
+            color_text(stroke.color),
+            stroke.width
+        ),
+        None => write!(out, ", no stroke"),
+    }
+}
+
+/// A size as `WxH`.
+fn size_text(size: Size) -> String {
+    format!("{}x{}", size.width, size.height)
+}
+
+/// A color as `rgba(r g b a)` with channels from 0 to 1.
+fn color_text(color: Color) -> String {
+    format!("rgba({} {} {} {})", color.r, color.g, color.b, color.a)
+}
+
+/// Evaluates a composition of a project file at an exact time.
+///
+/// `composition` defaults to the first composition of the project. An
+/// evaluation failure is one diagnostic located at the composition when it
+/// is known.
+pub fn evaluate(
+    file: &Path,
+    composition: Option<&str>,
+    time: Timestamp,
+) -> Result<Evaluation, Vec<Diagnostic>> {
+    let project = load(file)?;
+    let id = match composition {
+        Some(id) => id,
+        None => match project.compositions.first() {
+            Some(first) => first.id.as_str(),
+            None => {
+                return Err(vec![Diagnostic::new(
+                    ErrorCode::UnknownComposition,
+                    "",
+                    "the project has no composition to evaluate",
+                )]);
+            }
+        },
+    };
+    eidorythm_eval::evaluate(&project, id, time)
+        .map(Evaluation)
+        .map_err(|err| {
+            let path = project
+                .compositions
+                .iter()
+                .position(|composition| composition.id == id)
+                .map_or_else(String::new, |index| format!("/compositions/{index}"));
+            let mut diagnostic = Diagnostic::new(err.code(), path, err.to_string());
+            diagnostic.node_id = err.node_id().map(str::to_owned);
+            vec![diagnostic]
+        })
 }
 
 /// The output of `tree`.
