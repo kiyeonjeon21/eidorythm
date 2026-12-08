@@ -93,6 +93,20 @@ This list is the `visibility` of the node `caption` in `fixtures/projects/valid/
 ]
 ```
 
+### Fading out before an interval ends
+
+Because an interval is half-open, `end` itself is never shown: the last frame inside `[start, end)` is the one at `end - 1/fps`, for an interval that ends on a frame boundary.
+A node that fades out and then hides must therefore reach opacity 0 on or before that last frame, at `end - 1/fps` or earlier.
+A fade whose last keyframe sits exactly at `end` is never seen to finish: on the last shown frame the node is still partly visible, and on the next frame it disappears at once, a visible pop.
+
+The flagship shows the rule at 30 frames per second, where the last frame before 3 seconds is at 89/30 seconds:
+
+- `intro` is visible on `[0, 3)` and its opacity keyframes go from 1 at 77/30 seconds to 0 at 89/30 seconds, so the frame at 89/30 seconds is the first frame at opacity 0 and the change at 3 seconds hides a node that is already invisible.
+- `chart` is visible on `[3, 7)` of the composition and has a `time_offset` of `"3"`, so its keyframes are in local time: its opacity goes from 1 at 107/30 to 0 at 119/30 local seconds, which is 209/30 seconds of the composition, the last frame before 7 seconds.
+
+The test `flagship_outgoing_fades_reach_zero_before_their_interval_ends` in `crates/eidorythm-render/tests/flagship.rs` checks this for the flagship: it walks every node of the composition, groups included, maps each visibility interval onto the composition timeline through the time offsets of the enclosing groups, evaluates the last frame inside each interval that ends before the composition does, and requires the accumulated opacity of the node and its visible descendants to be at most 0.005.
+`eidorythm inspect examples/flagship.eido --time 89/30 --json` shows the same: `intro` has `opacity` 0 there.
+
 ## Keyframes
 
 Any `Animatable` property (see `docs/MEDIA_IR.md`) is either `{"static": value}` or `{"keyframes": [...]}`.

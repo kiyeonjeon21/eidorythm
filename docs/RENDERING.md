@@ -104,6 +104,8 @@ Only the assets the evaluated scene refers to are loaded.
 
 A frame is rendered at the composition's canvas size unless another output size is requested.
 Each side must be from 1 to 8192 pixels (`MAX_DIMENSION`), with at most 4096 x 4096 pixels in total (`MAX_PIXELS`).
+The limits hold for both backends and are checked before any GPU work starts; why they have these values is recorded in [ADR 0002](adr/0002-canvas-size-limit-and-gpu-safety.md).
+`eidorythm doctor` reports both values under `limits`.
 With a different output size, the whole scene is scaled from the canvas to the output size after every node's own transform: a 1920 x 1080 composition rendered at 960 x 540 draws everything at half size.
 If the output aspect ratio differs from the canvas, the scale is non-uniform and the picture is stretched.
 
@@ -129,6 +131,7 @@ The `frame` and `render` commands, and `Backend::select` in `eidorythm-sdk` that
 - `cpu` uses the CPU backend and never initializes a GPU.
 
 The output size is checked against `MAX_DIMENSION` and `MAX_PIXELS` before the backend is chosen, so an oversized canvas is `limit_canvas_size` and no GPU work starts for it; `GpuRenderer::render` rejects an invalid size again on its own.
+`benchmark` takes `--backend cpu|gpu` instead, with `cpu` as the default and no `auto` (see [Benchmark](#benchmark)).
 The backend is chosen once per command, before the first frame, and never changes during it.
 One render owns one backend: a GPU render creates one wgpu device and one Vello renderer and reuses them for every frame, while the target texture and readback buffer of a frame are released when that frame is done.
 Every command reports the backend that actually rendered.
@@ -164,6 +167,7 @@ A sequence needs no FFmpeg.
 ### MP4 encoding
 
 An output path ending in `.mp4` is encoded by the `ffmpeg` program, run as a child process.
+Why FFmpeg runs as a separate program and how its buffering is bounded is recorded in [ADR 0003](adr/0003-mp4-export-through-ffmpeg.md).
 It is looked up only on `PATH`, as the first directory there holding an executable `ffmpeg`; when there is none the export is `ffmpeg_not_found` before any frame is rendered, and nothing is written.
 
 - Every frame is composited over opaque black, each channel becoming `c * a / 255` rounded to the nearest integer, because the video has no alpha channel.
@@ -181,10 +185,53 @@ An export never collects its frames.
 The backend is selected and the assets are loaded once, and then each frame is evaluated, lowered, rendered and handed to the PNG writer or to FFmpeg before the next frame is evaluated, so one rendered frame is held in memory at a time, however long the export.
 FFmpeg's stderr is drained on a separate thread that keeps only its last 4096 bytes, so FFmpeg never blocks on a full pipe.
 
+## Benchmark
+
+`eidorythm benchmark` measures how long each phase of working with the flagship takes, on the CPU backend unless asked otherwise.
+The method, and why initialization, rendering and encoding are timed apart, is recorded in [ADR 0005](adr/0005-benchmark-methodology.md).
+
+```sh
+cargo run --release -p eidorythm-cli -- benchmark --json
+```
+
+The workload is built into the binary: `examples/flagship.eido` and the edit batch `examples/flagship-edit.json`, so the command reads no file and can run from any directory.
+It times, each on its own:
+
+- initialization: loading and validating the project, creating the CPU backend and loading assets, measured once;
+- the time to the first frame, from the start of initialization until the first sample frame is rendered in memory;
+- scene evaluation at each sample time;
+- rendering each evaluated sample on the CPU, lowering and rasterizing, without evaluation or encoding;
+- PNG encoding of each rendered sample in memory;
+- MP4 encoding of the sample frames through `ffmpeg`, as the whole pipeline, the part spent rendering, and the rest, reported as `encode_ms`;
+- an incremental edit: applying the edit batch to a fresh copy, evaluating the edited project at 1.5 s and rendering that frame, 20 times;
+- the peak resident set size of the process.
+
+Options:
+
+- `--frames N`: the number of sample frames, spread evenly over the composition, from 1 to 1000; 60 by default.
+- `--width W --height H`: the size of every frame; the flagship's 1920 by 1080 by default.
+  The size is checked against `MAX_DIMENSION` and `MAX_PIXELS` before anything runs.
+- `--backend cpu|gpu`: `cpu`, the default, never selects or initializes a GPU.
+  `gpu` adds a small GPU sample after the CPU measurements: 4 frames at 960 by 540, or at `--width` and `--height`.
+- `--json`: prints one JSON document on stdout instead of text.
+
+When a part cannot be measured the command still exits 0 and reports why:
+
+- without `ffmpeg` on `PATH`, for an odd frame size, or when FFmpeg fails, `encoding.mp4` is `{"status": "skipped", "reason": ...}`;
+- with `--backend gpu` on a build without the `gpu` feature, or where no GPU adapter or device opens, `gpu` is `{"status": "skipped", "reason": ...}` and the CPU figures stand;
+- without `--backend gpu`, `gpu` is `{"status": "not_requested"}`.
+
+An oversized `--width` and `--height` is `limit_canvas_size` and exits 1, and a `--frames` outside 1 to 1000 is a usage error that exits 2.
+
+The JSON keys are listed in [ADR 0005](adr/0005-benchmark-methodology.md) and in [benchmarks/README.md](benchmarks/README.md), which also holds the one recorded run, with its machine and commit, that every quoted figure comes from.
+The Criterion benchmarks, `cargo bench -p eidorythm-sdk --bench flagship`, sample `load_validate`, `evaluate`, `render_frame_cpu` and `edit_reevaluate` statistically on the CPU backend.
+Neither runs in `cargo test` or in CI.
+
 ## CPU versus GPU comparison tests
 
 The default `cargo test --workspace` compares the two backends only on the fixed probe scene, at 800 by 600 and 320 by 240 (`cpu_gpu_within_tolerance`).
 Every other default test that renders uses the CPU backend.
+CI (`.github/workflows/ci.yml`, on macOS and Linux) runs `cargo test --workspace -- --skip cpu_gpu_within_tolerance`, so it opens no GPU device.
 
 The `project_cpu_gpu_` tests in `crates/eidorythm-render/tests/gpu_compare.rs` compare whole projects and are opt-in (`#[ignore]`):
 

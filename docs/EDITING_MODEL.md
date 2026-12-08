@@ -3,6 +3,7 @@
 This document describes how Eidorythm projects are changed through structured edits, how edits are checked, applied, undone and compared, and how the command-line tool exposes them.
 The crate `eidorythm-edit` implements the model on top of the data model of `eidorythm-scene`; `eidorythm-sdk` re-exports its types, and the `eidorythm` tool adds the `patch`, `diff` and `schema --edits` commands.
 The project format itself, including the `revision` member, is described in `docs/MEDIA_IR.md`, and exact time in `docs/TEMPORAL_MODEL.md`.
+Why edits are typed operations addressed by id, applied in atomic batches and counted by revisions is recorded in [ADR 0004](adr/0004-structured-editing-model.md).
 
 ## Principles
 
@@ -549,6 +550,12 @@ Both commands exit:
 - 0 on success; `diff` exits 0 whether or not the projects differ;
 - 1 when a file cannot be read or written, a project is invalid, the edits file is not an edit batch, an operation cannot apply or would leave the project invalid, or the batch has a `base_revision` that is not the project's revision;
 - 2 for bad arguments, such as a missing file argument.
+
+### Edit latency
+
+`eidorythm benchmark` measures what an edit costs end to end: it applies the batch of `examples/flagship-edit.json` to a fresh copy of the flagship, which validates the edited project after the operation, then evaluates the edited project at 1.5 s and renders that frame on the CPU.
+It reports the per-sample total as `incremental_edit` and the means of the three parts as `apply_ms`, `evaluate_ms` and `render_ms` (see [ADR 0005](adr/0005-benchmark-methodology.md)).
+Nothing is cached between an edit and the next render, so the figure is the cost of a full re-evaluation and re-render of one frame.
 
 ## Library use
 

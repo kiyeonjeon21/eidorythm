@@ -362,7 +362,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 
 | Code | Reported by | Meaning |
 | --- | --- | --- |
-| `io_error` | command-line tool | A file could not be read or written, for example a missing project file, an existing file `init` would overwrite, or a `frame` or `render` output path whose directory is missing or that is a directory. |
+| `io_error` | command-line tool | A file could not be read or written, for example a missing project file, an existing file `init` would overwrite, a `frame` or `render` output path whose directory is missing or that is a directory, or a temporary directory `benchmark` cannot create for its MP4 measurement. |
 | `invalid_json` | loading | The input is not well-formed JSON, has trailing content, or contains a number too large for a 64-bit float. |
 | `unsupported_version` | loading | The document's `version` is missing or is not `1`. |
 | `unknown_field` | loading | An object has a member the format does not define. |
@@ -377,12 +377,12 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `keyframes_unsorted` | validation | A keyframe's time is earlier than the time of the keyframe before it. |
 | `keyframes_duplicate_time` | validation | A keyframe's time equals the time of the keyframe before it. |
 | `empty_keyframes` | validation | A keyframed property has no keyframes. |
-| `value_out_of_range` | validation | A number or time is outside the range its property allows, a canvas side is 0, an asset path names no file, or a `text` node with a font asset has a `font_weight` other than `"regular"`. |
+| `value_out_of_range` | validation and export | A number or time is outside the range its property allows, a canvas side is 0, an asset path names no file, or a `text` node with a font asset has a `font_weight` other than `"regular"`; in export, an MP4 output whose width or height is odd. |
 | `non_finite_number` | validation | A number is NaN or infinite. |
 | `absolute_asset_path` | validation | An asset path is absolute, has a drive prefix or contains a backslash. |
 | `asset_path_escapes_project` | validation | An asset path climbs above the project directory with `..`. |
 | `limit_node_count` | validation | The project has more nodes than `MAX_NODES`. |
-| `limit_canvas_size` | validation and rendering | A composition's canvas, or a frame size requested from `frame` or `render`, exceeds `MAX_CANVAS_DIMENSION` on a side or `MAX_CANVAS_PIXELS` in area, or has a side of 0. |
+| `limit_canvas_size` | validation and rendering | A composition's canvas, or a frame size requested from `frame`, `render` or `benchmark`, exceeds `MAX_CANVAS_DIMENSION` on a side or `MAX_CANVAS_PIXELS` in area, or has a side of 0. |
 | `limit_frame_count` | validation | A composition has more frames than `MAX_FRAMES`. |
 | `unknown_composition` | evaluation | Evaluation was asked for a composition id that does not exist. |
 | `time_out_of_range` | evaluation | Evaluation was asked for a time below 0 or at or after the composition's duration. |
@@ -412,6 +412,7 @@ Evaluating a project that was not validated can also return `dangling_compositio
 The `eidorythm` command-line tool (crate `eidorythm-cli`) reports `io_error` when it cannot read or write a file.
 The rendering codes come from its `frame` and `render` commands, which load the assets of the evaluated scene and render it; loading and validation never return them.
 The export codes come from its `render` command and the export functions of the `eidorythm-sdk` crate.
+The `benchmark` command does not fail for a missing or failing FFmpeg, or for an unusable GPU: it reports the MP4 measurement or the GPU sample as skipped, with the reason, instead of `ffmpeg_not_found`, `ffmpeg_failed` or `backend_unavailable`.
 The editing codes come from the crate `eidorythm-edit`; loading and validation never return them.
 
 ## Resource limits
@@ -443,6 +444,7 @@ Exceeding it is reported at each `composition` node whose placed composition sta
 Evaluation checks the same limit and fails with `limit_nesting_depth` at the first node past it, which only an unvalidated project can reach.
 
 `MAX_CANVAS_PIXELS` equals the largest canvas the renderer in `eidorythm-render` accepts (its `MAX_PIXELS`), so every valid composition fits a render target.
+Likewise `MAX_CANVAS_DIMENSION` equals the renderer's `MAX_DIMENSION`; why the renderers have these limits is recorded in [ADR 0002](adr/0002-canvas-size-limit-and-gpu-safety.md).
 A side above `MAX_CANVAS_DIMENSION` is reported at that side (`/compositions/<i>/width` or `/compositions/<i>/height`); an area above `MAX_CANVAS_PIXELS` with both sides in range is reported at the composition.
 
 A composition's frame count is `ceil(duration * frame_rate)`, computed with exact rational arithmetic, and a product too large to represent counts as over the limit.
