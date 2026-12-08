@@ -19,6 +19,18 @@
 //! Operations that can leave the `i64` range return [`TimeError`] instead of
 //! panicking or wrapping.
 //!
+//! # Features
+//!
+//! Both features are off by default, and without them the crate has no
+//! dependencies.
+//!
+//! - `serde`: [`Rational`], [`Timestamp`], [`Duration`] and [`FrameRate`]
+//!   serialize as their `Display` string (`"30"`, `"5/2"`) and deserialize from
+//!   any string their `FromStr` accepts, normalizing the value; a frame rate
+//!   that is not positive is a deserialize error.
+//! - `schemars`: the same four types implement `schemars::JsonSchema` as a
+//!   string with a pattern and a description.
+//!
 //! ```
 //! use eidorythm_time::{FrameRate, Rational, Timestamp};
 //!
@@ -40,6 +52,8 @@ mod parse;
 mod range;
 mod rational;
 mod remap;
+#[cfg(any(feature = "serde", feature = "schemars"))]
+mod serde_impl;
 mod time;
 
 pub use error::{ParseErrorKind, TimeError};
