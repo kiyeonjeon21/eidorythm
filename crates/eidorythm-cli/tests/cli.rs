@@ -352,6 +352,7 @@ fn inspect_lists_every_composition_and_node() {
     assert!(total >= 9);
     let expected = json!({
         "version": document["version"],
+        "revision": document["revision"],
         "assets": document["assets"],
         "compositions": compositions,
         "node_count": total,
@@ -363,6 +364,7 @@ fn inspect_lists_every_composition_and_node() {
     let output = run(&["inspect", &file]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let text = stdout(&output);
+    assert!(text.starts_with("version 1\nrevision 0\n"), "{text}");
     for composition in document["compositions"].as_array().unwrap() {
         let mut nodes = Vec::new();
         let tree = fixture_nodes(&composition["nodes"]);
@@ -757,6 +759,7 @@ fn write_test_project(
     fs::create_dir_all(dir).unwrap();
     let project = json!({
         "version": 1,
+        "revision": 0,
         "assets": assets,
         "compositions": [{
             "id": "main",

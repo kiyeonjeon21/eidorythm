@@ -13,6 +13,7 @@ impl Project {
     pub fn starter() -> Self {
         Self {
             version: FORMAT_VERSION,
+            revision: 0,
             assets: Vec::new(),
             compositions: vec![Composition {
                 id: "main".to_owned(),

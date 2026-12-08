@@ -92,6 +92,7 @@ fn project(nodes: Vec<Node>) -> Project {
 fn projects(compositions: Vec<Composition>) -> Project {
     Project {
         version: FORMAT_VERSION,
+        revision: 0,
         assets: Vec::new(),
         compositions,
     }

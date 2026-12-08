@@ -143,6 +143,8 @@ pub fn validate(file: &Path) -> Result<Validation, Vec<Diagnostic>> {
 pub struct Inspection {
     /// The format version of the file.
     version: u32,
+    /// The edit revision of the file.
+    revision: u64,
     /// The assets, as stored.
     assets: Vec<Asset>,
     /// A summary of every composition, in document order.
@@ -178,6 +180,7 @@ struct NodeSummary {
 impl Output for Inspection {
     fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
         writeln!(out, "version {}", self.version)?;
+        writeln!(out, "revision {}", self.revision)?;
         writeln!(out, "assets {}", self.assets.len())?;
         for asset in &self.assets {
             let kind = match asset.kind {
@@ -242,6 +245,7 @@ pub fn inspect(file: &Path) -> Result<Inspection, Vec<Diagnostic>> {
         .collect();
     Ok(Inspection {
         version: project.version,
+        revision: project.revision,
         node_count: compositions.iter().map(|c| c.node_count).sum(),
         assets: project.assets,
         compositions,

@@ -419,6 +419,7 @@ mod tests {
         format!(
             r#"{{
   "version": 1,
+  "revision": 0,
   "assets": [],
   "compositions": [
     {{
@@ -492,6 +493,52 @@ mod tests {
             let error = only_error(input);
             assert_eq!(error.code, ErrorCode::UnsupportedVersion, "{input}");
             assert_eq!(error.path, "/version", "{input}");
+        }
+    }
+
+    #[test]
+    fn any_revision_loads() {
+        for revision in ["0", "1", "18446744073709551615"] {
+            let input = document("", "", "").replacen(
+                r#""revision": 0"#,
+                &format!(r#""revision": {revision}"#),
+                1,
+            );
+            let project = load_str(&input).unwrap();
+            assert_eq!(project.revision.to_string(), revision);
+        }
+    }
+
+    #[test]
+    fn missing_revision_is_invalid_structure() {
+        let input = document("", "", "").replacen(r#""revision": 0,"#, "", 1);
+        let error = only_error(&input);
+        assert_eq!(error.code, ErrorCode::InvalidStructure);
+        assert_eq!(error.path, "");
+        assert_eq!(error.node_id, None);
+        assert!(error.message.contains("revision"), "{}", error.message);
+    }
+
+    #[test]
+    fn revision_that_is_not_a_non_negative_integer_is_invalid_structure() {
+        for revision in [
+            "-1",
+            "1.5",
+            "1.0",
+            "1e3",
+            r#""1""#,
+            "null",
+            "18446744073709551616",
+        ] {
+            let input = document("", "", "").replacen(
+                r#""revision": 0"#,
+                &format!(r#""revision": {revision}"#),
+                1,
+            );
+            let error = only_error(&input);
+            assert_eq!(error.code, ErrorCode::InvalidStructure, "{revision}");
+            assert_eq!(error.path, "/revision", "{revision}");
+            assert_eq!(error.node_id, None, "{revision}");
         }
     }
 
@@ -618,7 +665,7 @@ mod tests {
     #[test]
     fn positional_array_for_an_object_is_invalid_structure() {
         let error = only_error(
-            r#"{"version":1,"assets":[],"compositions":[["main",640,360,"30","1",[]]]}"#,
+            r#"{"version":1,"revision":0,"assets":[],"compositions":[["main",640,360,"30","1",[]]]}"#,
         );
         assert_eq!(error.code, ErrorCode::InvalidStructure);
         assert_eq!(error.path, "/compositions/0");
@@ -840,7 +887,7 @@ mod tests {
             node = format!(r#"{{"kind": "group", "children": [{wrapped}]}}"#);
         }
         let input = format!(
-            r#"{{"version": 1, "assets": [], "compositions": [{{"id": "c", "width": 1, "height": 1, "frame_rate": "1", "duration": "1", "nodes": [{{"id": "top", "transform": {TRANSFORM}, "opacity": {{"static": 1.0}}, "clip": null, "time_offset": "0", "repeat": null, "visibility": [], "content": {node}}}]}}]}}"#
+            r#"{{"version": 1, "revision": 0, "assets": [], "compositions": [{{"id": "c", "width": 1, "height": 1, "frame_rate": "1", "duration": "1", "nodes": [{{"id": "top", "transform": {TRANSFORM}, "opacity": {{"static": 1.0}}, "clip": null, "time_offset": "0", "repeat": null, "visibility": [], "content": {node}}}]}}]}}"#
         );
         assert!(load_str(&input).is_ok());
 

@@ -249,6 +249,7 @@ fn project_and_time() -> impl Strategy<Value = (Project, Timestamp)> {
             };
             let mut project = Project {
                 version: FORMAT_VERSION,
+                revision: 0,
                 assets: Vec::new(),
                 compositions: vec![
                     composition("main", duration, nodes),
@@ -273,6 +274,7 @@ static COMPREHENSIVE: LazyLock<Project> = LazyLock::new(|| {
 fn rotating(rotation: Animatable<f64>) -> Project {
     Project {
         version: FORMAT_VERSION,
+        revision: 0,
         assets: Vec::new(),
         compositions: vec![Composition {
             id: "main".to_owned(),

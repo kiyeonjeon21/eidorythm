@@ -33,6 +33,12 @@ pub const FORMAT_VERSION: u32 = 1;
 pub struct Project {
     /// The format version of the document; must equal [`FORMAT_VERSION`].
     pub version: u32,
+    /// The edit revision of the document: a non-negative integer that starts
+    /// at 0 for a new project and is raised by one for every applied edit
+    /// batch (crate `eidorythm-edit`). Loading and validation accept any
+    /// value; editing compares it with a batch's base revision to detect
+    /// conflicting edits.
+    pub revision: u64,
     /// External files the project refers to, such as images and fonts.
     pub assets: Vec<Asset>,
     /// The compositions of the project. A composition can be placed inside

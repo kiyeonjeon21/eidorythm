@@ -98,6 +98,21 @@ fn starter_is_canonical_and_loads() {
 }
 
 #[test]
+fn revision_is_written_after_the_version_and_round_trips() {
+    let mut project = Project::starter();
+    project.revision = 42;
+    let text = to_canonical_string(&project).unwrap();
+    assert!(
+        text.starts_with("{\n  \"version\": 1,\n  \"revision\": 42,\n  \"assets\": "),
+        "{text}"
+    );
+    let loaded = load_str(&text).unwrap();
+    assert_eq!(loaded.revision, 42);
+    assert_eq!(loaded, project);
+    assert_eq!(to_canonical_string(&loaded).unwrap(), text);
+}
+
+#[test]
 fn semibold_and_letter_spacing_round_trip_to_identical_bytes() {
     use eidorythm_scene::{
         Animatable, Color, Easing, FontWeight, Keyframe, Node, NodeContent, Text, validate,

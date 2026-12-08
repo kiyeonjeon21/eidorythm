@@ -5,7 +5,8 @@ It is defined and implemented by the crate `eidorythm-scene`, and this document 
 Time values inside the IR are covered in more depth in `docs/TEMPORAL_MODEL.md`.
 
 The crate stores and checks projects.
-It does not evaluate, render or edit them, and it never opens the asset files a project refers to.
+It does not evaluate or render them, and it never opens the asset files a project refers to.
+Structured edits, the revision bump, undo and redo, and diffs between projects are provided by the crate `eidorythm-edit` on top of this data model.
 
 ## Files
 
@@ -28,6 +29,18 @@ A document whose `version` is missing, is any other number, or is not an integer
 The version is checked before anything else in the document is read, so a document from another version yields that one error instead of a cascade of field errors.
 There is no migration between versions.
 
+## Revision
+
+The root object has a `revision` member right after `version`: a non-negative integer that counts the edit batches applied to the project.
+A new project, such as the one `Project::starter` and `eidorythm init` create, has revision `0`, and every committed `.eido` file in the repository has revision `0`.
+Each edit batch applied by `eidorythm-edit` raises the revision by exactly one, however many operations the batch contains.
+An edit batch may name the revision it was written against, and a batch whose base revision is not the project's revision is rejected with `revision_conflict` and applies nothing.
+The revision is not the format version: it changes with every applied edit, while `version` stays `1`.
+
+Like every other member, `revision` is required.
+A document without it, or whose `revision` is negative, fractional (including `1.0`), larger than 18446744073709551615 or not a number, is rejected with `invalid_structure`.
+Loading and validation accept any other value; only editing compares it.
+
 ## Strictness
 
 Every object at every level rejects members the format does not define, with `unknown_field`.
@@ -43,6 +56,7 @@ The smallest valid project is the fixture `fixtures/projects/valid/minimal.eido`
 ```json
 {
   "version": 1,
+  "revision": 0,
   "assets": [],
   "compositions": [
     {
@@ -68,6 +82,7 @@ In the tables below, the members of each object are listed in canonical order.
 | Member | JSON shape | Meaning |
 | --- | --- | --- |
 | `version` | integer | The format version; must be `1`. |
+| `revision` | integer | The edit revision: `0` for a new project, raised by one per applied edit batch (see [Revision](#revision)). |
 | `assets` | array of Asset | External files the project refers to. |
 | `compositions` | array of Composition | The compositions of the project. |
 
@@ -270,7 +285,7 @@ Geometry, opacity, colors, angles, font sizes, letter spacing and Bezier control
 Every number must be finite (`non_finite_number`); JSON text cannot express NaN or infinity, so this only arises for a project built in code, and a number too large for a 64-bit float is `invalid_json`.
 Opacity and color channels must lie between 0 and 1, sizes, radii, stroke widths and font sizes must not be negative, and any other number, letter spacing included, may take any finite value.
 A number out of its range is `value_out_of_range`.
-Canvas sizes, repeat counts and the version are integers.
+Canvas sizes, repeat counts, the version and the revision are integers.
 Time values are never numbers: they are rational strings.
 
 ### Colors
@@ -379,6 +394,17 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `backend_unavailable` | rendering and export | The requested rendering backend cannot be used: `--backend gpu` on a build without the `gpu` feature, or on a machine where no GPU adapter or device could be opened. |
 | `ffmpeg_not_found` | export | An MP4 export needs the `ffmpeg` program and it was not found on `PATH`; no output file is written. |
 | `ffmpeg_failed` | export | The `ffmpeg` program could not be started, stopped accepting frames or exited with a failure status; no output file is written. |
+| `revision_conflict` | editing | An edit batch was written against a base revision that is not the project's revision; nothing is applied. |
+| `invalid_edit` | editing | An edits document is not a valid edit batch: it is not the expected JSON shape, names an unknown operation or has an unknown member. |
+| `unknown_node` | editing | An edit names a node id that does not exist in the project. |
+| `unknown_asset` | editing | An edit names an asset id that does not exist in the project. |
+| `unknown_property` | editing | An edit names a property the target node does not have. |
+| `unknown_keyframe` | editing | An edit names a keyframe time the target property has no keyframe at, or a property that is not keyframed. |
+| `wrong_node_kind` | editing | An edit needs a node of another kind, for example a text edit on a rectangle or a child added to a node that is not a group. |
+| `invalid_value` | editing | An edit gives a value of the wrong type or shape for its property. |
+| `invalid_target` | editing | An edit names an impossible place: a parent that cannot hold children, an index out of range or a move of a node into its own subtree. |
+| `nothing_to_undo` | editing | Undo was asked for with no applied batch left to undo. |
+| `nothing_to_redo` | editing | Redo was asked for with no undone batch left to redo. |
 
 The evaluation codes are returned by `evaluate` in `eidorythm-eval` (see `docs/TEMPORAL_MODEL.md`), never by loading or validation.
 Evaluating a project that was not validated can also return `dangling_composition_reference`, `composition_cycle`, `empty_keyframes` or `limit_nesting_depth`.
@@ -386,6 +412,7 @@ Evaluating a project that was not validated can also return `dangling_compositio
 The `eidorythm` command-line tool (crate `eidorythm-cli`) reports `io_error` when it cannot read or write a file.
 The rendering codes come from its `frame` and `render` commands, which load the assets of the evaluated scene and render it; loading and validation never return them.
 The export codes come from its `render` command and the export functions of the `eidorythm-sdk` crate.
+The editing codes come from the crate `eidorythm-edit`, which also reports `unknown_composition` for an edit naming a composition that does not exist; loading and validation never return them.
 
 ## Resource limits
 
@@ -429,7 +456,7 @@ The computation is described in `docs/TEMPORAL_MODEL.md`.
 - The document is pretty-printed with a two-space indent, one member or element per line, `": "` between a key and its value, and empty arrays as `[]`.
 - The document ends with exactly one newline.
 - Strings are written as UTF-8 without escaping non-ASCII characters; only the escapes JSON requires (`"`, `\` and control characters below U+0020) are used.
-- Integers (`version`, `width`, `height`, `count`) are written as plain integers.
+- Integers (`version`, `revision`, `width`, `height`, `count`) are written as plain integers.
 - Other numbers are written in the shortest decimal form that reads back to the same 64-bit float: a whole number keeps a fractional `.0` (`1.0`, `1920.0`), and very large or very small magnitudes use an exponent (`1e+20`, `1e-7`).
 - Time values are written as normalized rational strings, `n` for whole numbers and `n/d` otherwise, in lowest terms with a positive denominator (`"2"`, `"5/2"`, `"30000/1001"`).
 

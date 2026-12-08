@@ -850,6 +850,7 @@ mod tests {
     fn project(nodes: Vec<Node>) -> Project {
         Project {
             version: FORMAT_VERSION,
+            revision: 0,
             assets: Vec::new(),
             compositions: vec![composition("main", nodes)],
         }
@@ -1164,6 +1165,7 @@ mod tests {
     fn longer_cycle_is_reported_once_at_the_closing_reference() {
         let p = Project {
             version: FORMAT_VERSION,
+            revision: 0,
             assets: Vec::new(),
             compositions: vec![
                 composition("a", vec![instance("a_to_b", "b"), instance("a_to_d", "d")]),
@@ -1192,6 +1194,7 @@ mod tests {
         // A diamond: a uses b and c, both use d.
         let p = Project {
             version: FORMAT_VERSION,
+            revision: 0,
             assets: Vec::new(),
             compositions: vec![
                 composition("a", vec![instance("ab", "b"), instance("ac", "c")]),
@@ -1630,6 +1633,7 @@ mod tests {
             .collect();
         Project {
             version: FORMAT_VERSION,
+            revision: 0,
             assets: Vec::new(),
             compositions,
         }
@@ -1692,6 +1696,7 @@ mod tests {
         ));
         let mut p = Project {
             version: FORMAT_VERSION,
+            revision: 0,
             assets: Vec::new(),
             compositions,
         };

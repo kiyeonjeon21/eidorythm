@@ -152,7 +152,8 @@ fn project_with(
     all.extend(nodes);
     let mut compositions = vec![composition("main", width, height, all)];
     compositions.extend(others);
-    let document = json!({"version": 1, "assets": assets, "compositions": compositions});
+    let document =
+        json!({"version": 1, "revision": 0, "assets": assets, "compositions": compositions});
     load_str(&document.to_string()).unwrap()
 }
 

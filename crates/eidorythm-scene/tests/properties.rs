@@ -297,11 +297,14 @@ fn project(g: Gen) -> impl Strategy<Value = Project> {
                 nodes,
             },
         );
-    (vec(asset, 0..3), vec(composition, 0..3)).prop_map(|(assets, compositions)| Project {
-        version: FORMAT_VERSION,
-        assets,
-        compositions,
-    })
+    (any::<u64>(), vec(asset, 0..3), vec(composition, 0..3)).prop_map(
+        |(revision, assets, compositions)| Project {
+            version: FORMAT_VERSION,
+            revision,
+            assets,
+            compositions,
+        },
+    )
 }
 
 /// JSON values to put in place of a part of a document.

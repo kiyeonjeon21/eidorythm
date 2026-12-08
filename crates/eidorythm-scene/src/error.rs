@@ -9,10 +9,12 @@ use serde::Serialize;
 /// [`ErrorCode::IoError`] is for callers that read the document from a file;
 /// the next group of codes comes from loading ([`crate::load_str`]), the next
 /// from semantic validation ([`crate::validate`]), the next four from
-/// evaluating a project at a point in time (crate `eidorythm-eval`), and the
-/// last six from rendering an evaluated scene to an image or exporting frames
-/// to a video (the `eidorythm` command-line tool and the `eidorythm-sdk`
-/// crate).
+/// evaluating a project at a point in time (crate `eidorythm-eval`), the next
+/// six from rendering an evaluated scene to an image or exporting frames to a
+/// video (the `eidorythm` command-line tool and the `eidorythm-sdk` crate),
+/// and the last eleven from applying structured edits to a project (crate
+/// `eidorythm-edit`), which also reports [`ErrorCode::UnknownComposition`]
+/// for an edit naming a composition that does not exist.
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
@@ -99,6 +101,33 @@ pub enum ErrorCode {
     /// The `ffmpeg` program could not be started, stopped accepting frames or
     /// exited with a failure status.
     FfmpegFailed,
+    /// An edit batch was written against a base revision that is not the
+    /// project's current revision, so nothing was applied.
+    RevisionConflict,
+    /// An edits document is not a valid edit batch: it is not the expected
+    /// JSON shape, names an unknown operation or has an unknown member.
+    InvalidEdit,
+    /// An edit names a node id that does not exist in the project.
+    UnknownNode,
+    /// An edit names an asset id that does not exist in the project.
+    UnknownAsset,
+    /// An edit names a property the target node does not have.
+    UnknownProperty,
+    /// An edit names a keyframe time that the target property has no
+    /// keyframe at, or a property that is not keyframed.
+    UnknownKeyframe,
+    /// An edit needs a node of another kind, for example a text edit on a
+    /// rectangle or a child added to a node that is not a group.
+    WrongNodeKind,
+    /// An edit gives a value of the wrong type or shape for its property.
+    InvalidValue,
+    /// An edit names an impossible place: a parent that cannot hold children,
+    /// an index out of range or a move of a node into its own subtree.
+    InvalidTarget,
+    /// Undo was asked for with no applied batch left to undo.
+    NothingToUndo,
+    /// Redo was asked for with no undone batch left to redo.
+    NothingToRedo,
 }
 
 impl ErrorCode {
@@ -136,6 +165,17 @@ impl ErrorCode {
         Self::BackendUnavailable,
         Self::FfmpegNotFound,
         Self::FfmpegFailed,
+        Self::RevisionConflict,
+        Self::InvalidEdit,
+        Self::UnknownNode,
+        Self::UnknownAsset,
+        Self::UnknownProperty,
+        Self::UnknownKeyframe,
+        Self::WrongNodeKind,
+        Self::InvalidValue,
+        Self::InvalidTarget,
+        Self::NothingToUndo,
+        Self::NothingToRedo,
     ];
 
     /// The code as written in JSON output, for example `"unknown_field"`.
@@ -173,6 +213,17 @@ impl ErrorCode {
             Self::BackendUnavailable => "backend_unavailable",
             Self::FfmpegNotFound => "ffmpeg_not_found",
             Self::FfmpegFailed => "ffmpeg_failed",
+            Self::RevisionConflict => "revision_conflict",
+            Self::InvalidEdit => "invalid_edit",
+            Self::UnknownNode => "unknown_node",
+            Self::UnknownAsset => "unknown_asset",
+            Self::UnknownProperty => "unknown_property",
+            Self::UnknownKeyframe => "unknown_keyframe",
+            Self::WrongNodeKind => "wrong_node_kind",
+            Self::InvalidValue => "invalid_value",
+            Self::InvalidTarget => "invalid_target",
+            Self::NothingToUndo => "nothing_to_undo",
+            Self::NothingToRedo => "nothing_to_redo",
         }
     }
 }
@@ -283,9 +334,20 @@ mod tests {
             | ErrorCode::RenderFailed
             | ErrorCode::BackendUnavailable
             | ErrorCode::FfmpegNotFound
-            | ErrorCode::FfmpegFailed => {}
+            | ErrorCode::FfmpegFailed
+            | ErrorCode::RevisionConflict
+            | ErrorCode::InvalidEdit
+            | ErrorCode::UnknownNode
+            | ErrorCode::UnknownAsset
+            | ErrorCode::UnknownProperty
+            | ErrorCode::UnknownKeyframe
+            | ErrorCode::WrongNodeKind
+            | ErrorCode::InvalidValue
+            | ErrorCode::InvalidTarget
+            | ErrorCode::NothingToUndo
+            | ErrorCode::NothingToRedo => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 32);
+        assert_eq!(ErrorCode::ALL.len(), 43);
     }
 
     #[test]

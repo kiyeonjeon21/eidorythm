@@ -90,6 +90,36 @@ fn schema_has_letter_spacing_and_font_weight_on_text() {
 }
 
 #[test]
+fn schema_requires_a_non_negative_integer_revision() {
+    let schema = json_schema();
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    assert_eq!(required, ["version", "revision", "assets", "compositions"]);
+    let revision = &schema["properties"]["revision"];
+    assert_eq!(revision["type"], "integer", "{revision:#}");
+    assert_eq!(revision["minimum"], 0, "{revision:#}");
+
+    let validator = validator();
+    let text = to_canonical_string(&Project::starter()).unwrap();
+    let base: Value = serde_json::from_str(&text).unwrap();
+    let with = |revision: Value| {
+        let mut document = base.clone();
+        document["revision"] = revision;
+        document
+    };
+    assert!(validator.is_valid(&with(Value::from(7_u64))));
+    assert!(!validator.is_valid(&with(Value::from(-1))));
+    assert!(!validator.is_valid(&with(Value::from(1.5))));
+    let mut missing = base;
+    missing.as_object_mut().unwrap().remove("revision");
+    assert!(!validator.is_valid(&missing));
+}
+
+#[test]
 fn starter_matches_the_schema() {
     let text = to_canonical_string(&Project::starter()).unwrap();
     assert_valid(
