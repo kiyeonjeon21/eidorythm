@@ -10,8 +10,9 @@ use serde::Serialize;
 /// the next group of codes comes from loading ([`crate::load_str`]), the next
 /// from semantic validation ([`crate::validate`]), the next four from
 /// evaluating a project at a point in time (crate `eidorythm-eval`), and the
-/// last three from rendering an evaluated scene to an image (the `eidorythm`
-/// command-line tool).
+/// last six from rendering an evaluated scene to an image or exporting frames
+/// to a video (the `eidorythm` command-line tool and the `eidorythm-sdk`
+/// crate).
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
@@ -88,6 +89,16 @@ pub enum ErrorCode {
     /// An evaluated scene could not be turned into an image, for example
     /// because its text could not be shaped or the renderer failed.
     RenderFailed,
+    /// The requested rendering backend cannot be used, for example a GPU
+    /// render asked of a build without the `gpu` feature or of a machine
+    /// without a usable GPU adapter.
+    BackendUnavailable,
+    /// A video export needs the `ffmpeg` program and it was not found on
+    /// `PATH`.
+    FfmpegNotFound,
+    /// The `ffmpeg` program could not be started, stopped accepting frames or
+    /// exited with a failure status.
+    FfmpegFailed,
 }
 
 impl ErrorCode {
@@ -122,6 +133,9 @@ impl ErrorCode {
         Self::AssetUnreadable,
         Self::AssetDecodeFailed,
         Self::RenderFailed,
+        Self::BackendUnavailable,
+        Self::FfmpegNotFound,
+        Self::FfmpegFailed,
     ];
 
     /// The code as written in JSON output, for example `"unknown_field"`.
@@ -156,6 +170,9 @@ impl ErrorCode {
             Self::AssetUnreadable => "asset_unreadable",
             Self::AssetDecodeFailed => "asset_decode_failed",
             Self::RenderFailed => "render_failed",
+            Self::BackendUnavailable => "backend_unavailable",
+            Self::FfmpegNotFound => "ffmpeg_not_found",
+            Self::FfmpegFailed => "ffmpeg_failed",
         }
     }
 }
@@ -263,9 +280,12 @@ mod tests {
             | ErrorCode::NonFiniteResult
             | ErrorCode::AssetUnreadable
             | ErrorCode::AssetDecodeFailed
-            | ErrorCode::RenderFailed => {}
+            | ErrorCode::RenderFailed
+            | ErrorCode::BackendUnavailable
+            | ErrorCode::FfmpegNotFound
+            | ErrorCode::FfmpegFailed => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 29);
+        assert_eq!(ErrorCode::ALL.len(), 32);
     }
 
     #[test]
