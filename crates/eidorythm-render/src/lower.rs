@@ -6,7 +6,7 @@ use std::collections::btree_map::Entry;
 use std::fmt;
 
 use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
-use eidorythm_scene::{Clip, PathCommand, Size};
+use eidorythm_scene::{Clip, FontWeight, PathCommand, Size};
 
 use crate::assets::Assets;
 use crate::draw::{Affine, Color, DrawCommand, DrawList, PathElement, Rect, Shape};
@@ -96,7 +96,9 @@ impl std::error::Error for LowerError {}
 ///   there is no isolated group layer.
 /// - A shape is filled first and then stroked on top, centered on its
 ///   outline; a rect, rounded rect or ellipse box starts at the local origin.
-/// - Text is shaped as one line whose layout box starts at the local origin.
+/// - Text is shaped as one line whose layout box starts at the local origin,
+///   with its font asset or, without one, the bundled Inter file for its
+///   `font_weight`, and its letter spacing added after every character.
 ///   Empty text, a font size of 0 or less and text without glyphs draw
 ///   nothing.
 /// - An image is stretched over the box from the local origin to its size.
@@ -143,8 +145,8 @@ struct Lowering<'a> {
     /// The depths of the nodes whose clips are open, innermost last.
     clips: Vec<usize>,
     /// One shaper per font, keyed by font asset id (`None` for the bundled
-    /// font).
-    shapers: BTreeMap<Option<&'a str>, TextShaper>,
+    /// fonts) and the CSS weight of the node's `font_weight` ([`weight_key`]).
+    shapers: BTreeMap<(Option<&'a str>, u16), TextShaper>,
 }
 
 impl<'a> Lowering<'a> {
@@ -237,9 +239,20 @@ impl<'a> Lowering<'a> {
                 if text.text.is_empty() || font_size.is_nan() || font_size <= 0.0 {
                     return Ok(());
                 }
-                let shaper = self.shaper(node, text.font.as_deref())?;
-                match shaper.shape_line(&text.text, font_size, 0.0, 0.0, color_from_ir(text.color))
-                {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "glyph positions are f32 in every renderer"
+                )]
+                let letter_spacing = text.letter_spacing as f32;
+                let shaper = self.shaper(node, text.font.as_deref(), text.font_weight)?;
+                match shaper.shape_line(
+                    &text.text,
+                    font_size,
+                    letter_spacing,
+                    0.0,
+                    0.0,
+                    color_from_ir(text.color),
+                ) {
                     Ok(line) => {
                         self.list
                             .extend(line.runs.into_iter().map(|run| DrawCommand::GlyphRun {
@@ -306,19 +319,21 @@ impl<'a> Lowering<'a> {
         }
     }
 
-    /// The shaper for the font asset `font`, or for the bundled Inter when
-    /// `None`, created on first use.
+    /// The shaper for the font asset `font`, or for the bundled Inter file
+    /// of `weight` when `None`, created on first use. A font asset decides
+    /// its own weight, so `weight` only matters without one.
     fn shaper(
         &mut self,
         node: &EvaluatedNode,
         font: Option<&'a str>,
+        weight: FontWeight,
     ) -> Result<&mut TextShaper, LowerError> {
         let assets = self.assets;
-        let shaper = match self.shapers.entry(font) {
+        let shaper = match self.shapers.entry((font, weight_key(weight))) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let shaper = match font {
-                    None => TextShaper::with_bundled_inter(),
+                    None => TextShaper::with_bundled(weight),
                     Some(asset) => {
                         let data = assets.font(asset).ok_or_else(|| LowerError::MissingFont {
                             node_id: node.id.clone(),
@@ -335,6 +350,14 @@ impl<'a> Lowering<'a> {
             }
         };
         Ok(shaper)
+    }
+}
+
+/// The CSS weight of a bundled font weight, used as a shaper cache key.
+fn weight_key(weight: FontWeight) -> u16 {
+    match weight {
+        FontWeight::Regular => 400,
+        FontWeight::Semibold => 600,
     }
 }
 

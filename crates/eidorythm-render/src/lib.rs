@@ -21,7 +21,7 @@
 //!   from 0 to 1 that multiplies its alpha; shapes ([`Shape`]) are filled with
 //!   the non-zero rule and stroked centered on their outline (see
 //!   [`DrawCommand`]).
-//! - Text is shaped once by Parley from the bundled Inter font ([`text`]) and
+//! - Text is shaped once by Parley from the bundled Inter fonts ([`text`]) and
 //!   reaches every backend as identical, absolutely positioned glyph runs,
 //!   drawn without hinting.
 //!

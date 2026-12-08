@@ -561,6 +561,83 @@ fn text_is_drawn_from_the_node_origin() {
     assert!(inside > 20, "only {inside} dark pixels");
 }
 
+/// The glyph runs of the lowered draw list, in order.
+fn glyph_runs(list: &DrawList) -> Vec<&eidorythm_render::GlyphRun> {
+    list.commands()
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::GlyphRun { run, .. } => Some(run),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn font_weight_picks_the_bundled_inter_file() {
+    let regular = text("regular", "Weight", None, 24.0);
+    let semibold = set(
+        at(text("semibold", "Weight", None, 24.0), 0.0, 32.0),
+        "/content/font_weight",
+        json!("semibold"),
+    );
+    let project = canvas(128, 64, vec![regular, semibold]);
+    let list = lowered(&project, &Assets::new(), 128, 64);
+    let runs = glyph_runs(&list);
+    assert_eq!(runs.len(), 2, "one run per line: {list:?}");
+    assert_eq!(
+        runs[0].font.bytes(),
+        eidorythm_render::text::INTER_REGULAR_TTF
+    );
+    assert_eq!(
+        runs[1].font.bytes(),
+        eidorythm_render::text::INTER_SEMIBOLD_TTF
+    );
+}
+
+#[test]
+fn letter_spacing_moves_the_lowered_glyphs() {
+    let runs = |spacing: f64| -> Vec<eidorythm_render::GlyphRun> {
+        let label = set(
+            text("label", "Spacing", None, 24.0),
+            "/content/letter_spacing",
+            json!({"static": spacing}),
+        );
+        let list = lowered(&canvas(256, 64, vec![label]), &Assets::new(), 256, 64);
+        glyph_runs(&list).into_iter().cloned().collect()
+    };
+    let xs = |runs: &[eidorythm_render::GlyphRun]| -> Vec<f32> {
+        runs.iter()
+            .flat_map(|run| &run.glyphs)
+            .map(|glyph| glyph.x)
+            .collect()
+    };
+
+    // At 0 the draw list holds exactly the shaper's unspaced line.
+    let unspaced = eidorythm_render::text::TextShaper::with_bundled_inter()
+        .unwrap()
+        .shape_line("Spacing", 24.0, 0.0, 0.0, 0.0, Color::rgb(0, 0, 0))
+        .unwrap()
+        .runs;
+    assert_eq!(runs(0.0), unspaced);
+    assert_eq!(runs(-0.0), unspaced);
+
+    let (plain, wide, tight) = (xs(&unspaced), xs(&runs(3.0)), xs(&runs(-1.5)));
+    assert_eq!(plain.len(), 7);
+    assert_eq!((wide.len(), tight.len()), (7, 7));
+    assert!((wide[0] - plain[0]).abs() < f32::EPSILON);
+    assert!((tight[0] - plain[0]).abs() < f32::EPSILON);
+    for i in 1..plain.len() {
+        assert!(
+            wide[i] > plain[i],
+            "glyph {i} is later with positive spacing"
+        );
+        assert!(
+            tight[i] < plain[i],
+            "glyph {i} is earlier with negative spacing"
+        );
+    }
+}
+
 #[test]
 fn images_stretch_over_their_box() {
     let pixels: Vec<u8> = [RED_PX, BLUE_PX, BLUE_PX, RED_PX].concat();

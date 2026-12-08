@@ -50,7 +50,7 @@ const COMPOSITION: &str = "main";
 const MAX_GOLDEN_SIDE: u32 = 256;
 
 /// Every golden case, by file stem in `fixtures/golden/`.
-const CASES: [&str; 8] = [
+const CASES: [&str; 9] = [
     "shapes",
     "stroke",
     "clip",
@@ -58,6 +58,7 @@ const CASES: [&str; 8] = [
     "layer_order",
     "transform",
     "text",
+    "text_style",
     "image",
 ];
 
@@ -175,6 +176,11 @@ fn transform() {
 #[test]
 fn text() {
     check("text");
+}
+
+#[test]
+fn text_style() {
+    check("text_style");
 }
 
 #[test]

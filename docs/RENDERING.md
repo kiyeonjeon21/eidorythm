@@ -74,11 +74,19 @@ A transform whose determinant is 0, or that is not finite, maps nothing onto an 
 ## Text
 
 Text is shaped by Parley into glyph runs with fixed positions, so every backend draws the same glyphs at the same places.
-A `text` node with `font: null` uses the bundled Inter Regular (`fixtures/fonts/Inter-Regular.ttf`, SIL Open Font License 1.1).
-A text node that names a font asset uses that TrueType or OpenType file instead.
+Two static Inter 4.1 files are bundled and embedded in the renderer: Inter Regular (`fixtures/fonts/Inter-Regular.ttf`) and Inter SemiBold (`fixtures/fonts/Inter-SemiBold.ttf`).
+Both are under the SIL Open Font License 1.1 of The Inter Project Authors, in `fixtures/fonts/Inter-LICENSE.txt`.
+A `text` node with `font: null` uses the bundled file its `font_weight` names: `regular` picks Inter Regular and `semibold` picks Inter SemiBold.
+A text node that names a font asset uses that TrueType or OpenType file instead, and the bundled weights do not apply to it.
+The file itself decides the face, so its `font_weight` must be `regular`.
+Each text node is shaped with exactly one font file, so no family or weight matching takes place.
 System fonts are never discovered or used.
 The text is laid out as a single line without wrapping, and the top-left corner of the line box is at the node's local origin.
 The font size is in local units.
+The letter spacing is in local units too, the same unit as the font size.
+Parley adds it to the advance after every character, the last one included, so the line's layout box grows by the spacing once per character.
+A positive spacing widens the line and a negative one tightens it; the first glyph stays at the origin either way.
+A spacing of 0 leaves the layout exactly as it is without letter spacing.
 Glyphs are drawn without hinting.
 Empty text, a font size of 0 or less, and text that shapes to no glyphs draw nothing.
 
@@ -115,8 +123,9 @@ Identical output across different machines is not claimed; a different CPU may r
 ## Golden images
 
 Golden tests render one small project per primitive and compare the result with a committed PNG.
-Each case is a canonical `.eido` project in `fixtures/golden/` with its golden `<case>.png` beside it: `shapes`, `stroke`, `clip`, `opacity`, `layer_order`, `transform`, `text` and `image`.
+Each case is a canonical `.eido` project in `fixtures/golden/` with its golden `<case>.png` beside it: `shapes`, `stroke`, `clip`, `opacity`, `layer_order`, `transform`, `text`, `text_style` and `image`.
 The `image` case reads its PNG asset from `fixtures/golden/assets/`.
+The `text_style` case draws a regular line at letter spacing 0, a semibold line with negative spacing and an uppercase regular line with positive spacing.
 Each test loads and validates the project, evaluates its composition `main` at 1/2 s, loads its assets, lowers it at the canvas size and renders it on the CPU backend.
 A render passes when it stays within both golden tolerances, defined in `crates/eidorythm-render/src/tolerance.rs`:
 

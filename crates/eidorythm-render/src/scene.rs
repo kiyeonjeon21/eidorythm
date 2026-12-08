@@ -229,6 +229,7 @@ pub fn probe_scene(width: u32, height: u32) -> Result<ProbeScene, SceneError> {
     let line = shaper.shape_line(
         TEXT,
         font_size(fit.length(DESIGN_FONT_SIZE)),
+        0.0,
         text_x,
         text_y,
         TEXT_COLOR,
