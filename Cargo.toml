@@ -41,6 +41,7 @@ jsonschema = { version = "0.65.0", default-features = false }
 # feature.
 clap = "4.6.10"
 
+eidorythm-eval = { version = "0.1.0", path = "crates/eidorythm-eval" }
 eidorythm-scene = { version = "0.1.0", path = "crates/eidorythm-scene" }
 eidorythm-time = { version = "0.1.0", path = "crates/eidorythm-time" }
 

@@ -17,8 +17,8 @@
 //!   data model.
 //!
 //! Time values are exact rationals from [`eidorythm_time`]. The model stores
-//! keyframes, easing, repetition, offsets and visibility as data only; nothing
-//! in this crate evaluates them.
+//! keyframes, easing, repetition, offsets and visibility as data only; the
+//! crate `eidorythm-eval` evaluates them at a point in time.
 //!
 //! ```
 //! use eidorythm_scene::{Project, load_str, to_canonical_string};

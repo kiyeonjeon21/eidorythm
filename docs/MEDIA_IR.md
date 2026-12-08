@@ -317,6 +317,13 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `limit_node_count` | validation | The project has more nodes than `MAX_NODES`. |
 | `limit_canvas_size` | validation | A composition's canvas exceeds `MAX_CANVAS_DIMENSION` on a side or `MAX_CANVAS_PIXELS` in area. |
 | `limit_frame_count` | validation | A composition has more frames than `MAX_FRAMES`. |
+| `unknown_composition` | evaluation | Evaluation was asked for a composition id that does not exist. |
+| `time_out_of_range` | evaluation | Evaluation was asked for a time below 0 or at or after the composition's duration. |
+| `time_overflow` | evaluation | An exact time computed during evaluation does not fit in 64-bit integers. |
+| `non_finite_result` | evaluation | Evaluation produced a number that is NaN or infinite. |
+
+The evaluation codes are returned by `evaluate` in `eidorythm-eval` (see `docs/TEMPORAL_MODEL.md`), never by loading or validation.
+Evaluating a project that was not validated can also return `dangling_composition_reference`, `composition_cycle` or `empty_keyframes`.
 
 One more code, `io_error`, is not part of `ErrorCode`: the `eidorythm` command-line tool (crate `eidorythm-cli`) reports it in the same diagnostic shape when it cannot read a project file.
 

@@ -12,8 +12,9 @@
 //! rationals from [`eidorythm_time`], written as strings such as `"5/2"`.
 //! Geometry, colors and opacity are `f64`.
 //!
-//! The model only stores data. Nothing here evaluates keyframes, easing,
-//! repetition or time offsets.
+//! The model only stores data. Keyframes, easing, repetition, time offsets
+//! and visibility are evaluated at a point in time by the crate
+//! `eidorythm-eval`.
 
 use eidorythm_time::{Duration, FrameRate, Timestamp};
 use schemars::JsonSchema;

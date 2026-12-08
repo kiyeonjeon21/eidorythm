@@ -185,6 +185,23 @@ impl Rational {
         Self::ONE.checked_div(self)
     }
 
+    /// Converts the value to the nearest `f64` the division of its parts
+    /// gives: the numerator and the denominator are each converted to `f64`
+    /// and then divided.
+    ///
+    /// This is the one lossy exit from exact time.
+    /// Both conversions round when a part needs more than 53 significant bits,
+    /// so the result is close to the exact value but not always the closest
+    /// `f64`, and different rationals can give the same `f64`.
+    /// Keep time exact for as long as possible and convert only a final
+    /// quantity, such as an interpolation parameter between 0 and 1.
+    /// The result is always finite, because both parts fit in `i64` and the
+    /// denominator is positive.
+    #[must_use]
+    pub fn to_f64(self) -> f64 {
+        self.num as f64 / self.den as f64
+    }
+
     /// Formats the value as an exact decimal string, such as `"2.5"` or
     /// `"-0.03125"`.
     ///
@@ -415,6 +432,27 @@ mod tests {
         assert_eq!(r(4, 2).to_string(), "2");
         assert_eq!(r(-5, 2).to_string(), "-5/2");
         assert_eq!(r(30000, 1001).to_string(), "30000/1001");
+    }
+
+    #[test]
+    fn to_f64_divides_the_parts() {
+        assert_eq!(r(1, 4).to_f64().to_bits(), 0.25_f64.to_bits());
+        assert_eq!(r(-5, 2).to_f64().to_bits(), (-2.5_f64).to_bits());
+        assert_eq!(Rational::ZERO.to_f64().to_bits(), 0.0_f64.to_bits());
+        assert_eq!(r(7, 1).to_f64().to_bits(), 7.0_f64.to_bits());
+        assert_eq!(r(1, 3).to_f64().to_bits(), (1.0_f64 / 3.0).to_bits());
+        assert_eq!(
+            r(1001, 30000).to_f64().to_bits(),
+            (1001.0_f64 / 30000.0).to_bits()
+        );
+        // Parts beyond 53 bits round, but the result stays finite and close.
+        let near_one = r(i64::MAX - 1, i64::MAX);
+        assert_eq!(near_one.to_f64().to_bits(), 1.0_f64.to_bits());
+        assert_eq!(
+            r(i64::MIN, 1).to_f64().to_bits(),
+            (-(2.0_f64.powi(63))).to_bits()
+        );
+        assert!(r(1, i64::MAX).to_f64() > 0.0);
     }
 
     #[test]

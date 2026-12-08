@@ -7,8 +7,9 @@ use serde::Serialize;
 /// What went wrong, as a stable machine-readable code.
 ///
 /// [`ErrorCode::IoError`] is for callers that read the document from a file;
-/// the next group of codes comes from loading ([`crate::load_str`]), the rest
-/// from semantic validation ([`crate::validate`]).
+/// the next group of codes comes from loading ([`crate::load_str`]), the next
+/// from semantic validation ([`crate::validate`]), and the last four from
+/// evaluating a project at a point in time (crate `eidorythm-eval`).
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
@@ -66,6 +67,16 @@ pub enum ErrorCode {
     LimitCanvasSize,
     /// A composition has more frames than [`crate::MAX_FRAMES`].
     LimitFrameCount,
+    /// Evaluation was asked for a composition id that does not exist.
+    UnknownComposition,
+    /// Evaluation was asked for a time outside the composition's range
+    /// `[0, duration)`.
+    TimeOutOfRange,
+    /// An exact time computed during evaluation does not fit in 64-bit
+    /// integers.
+    TimeOverflow,
+    /// Evaluation produced a number that is NaN or infinite.
+    NonFiniteResult,
 }
 
 impl ErrorCode {
@@ -93,6 +104,10 @@ impl ErrorCode {
         Self::LimitNodeCount,
         Self::LimitCanvasSize,
         Self::LimitFrameCount,
+        Self::UnknownComposition,
+        Self::TimeOutOfRange,
+        Self::TimeOverflow,
+        Self::NonFiniteResult,
     ];
 
     /// The code as written in JSON output, for example `"unknown_field"`.
@@ -120,6 +135,10 @@ impl ErrorCode {
             Self::LimitNodeCount => "limit_node_count",
             Self::LimitCanvasSize => "limit_canvas_size",
             Self::LimitFrameCount => "limit_frame_count",
+            Self::UnknownComposition => "unknown_composition",
+            Self::TimeOutOfRange => "time_out_of_range",
+            Self::TimeOverflow => "time_overflow",
+            Self::NonFiniteResult => "non_finite_result",
         }
     }
 }
@@ -220,9 +239,13 @@ mod tests {
             | ErrorCode::AssetPathEscapesProject
             | ErrorCode::LimitNodeCount
             | ErrorCode::LimitCanvasSize
-            | ErrorCode::LimitFrameCount => {}
+            | ErrorCode::LimitFrameCount
+            | ErrorCode::UnknownComposition
+            | ErrorCode::TimeOutOfRange
+            | ErrorCode::TimeOverflow
+            | ErrorCode::NonFiniteResult => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 22);
+        assert_eq!(ErrorCode::ALL.len(), 26);
     }
 
     #[test]

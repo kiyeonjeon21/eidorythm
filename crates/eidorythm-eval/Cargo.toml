@@ -1,0 +1,20 @@
+[package]
+name = "eidorythm-eval"
+description = "Pure evaluation of .eido projects at an exact point in time for Eidorythm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+eidorythm-scene = { workspace = true }
+eidorythm-time = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
