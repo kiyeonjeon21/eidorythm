@@ -1,6 +1,8 @@
 //! Rendering for Eidorythm.
 //!
 //! A [`DrawList`] describes a frame with backend-independent [`DrawCommand`]s.
+//! [`lower`] builds one from an evaluated scene and the images and fonts
+//! [`load_assets`] read for it.
 //! A [`Renderer`] turns it into an [`RgbaImage`]. [`CpuRenderer`] is always
 //! available and is the reference every other backend is compared against.
 //! With the `gpu` cargo feature (on by default), `GpuRenderer` renders the same
@@ -33,17 +35,20 @@
 
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod assets;
 mod cpu;
 mod diff;
 mod draw;
 #[cfg(feature = "gpu")]
 mod gpu;
+mod lower;
 mod png;
 mod renderer;
 mod scene;
 pub mod text;
 pub mod tolerance;
 
+pub use assets::{AssetError, Assets, MAX_ASSET_BYTES, PngDecodeError, decode_png, load_assets};
 pub use cpu::CpuRenderer;
 pub use diff::{DiffError, DiffStats, image_diff};
 pub use draw::{
@@ -52,6 +57,7 @@ pub use draw::{
 };
 #[cfg(feature = "gpu")]
 pub use gpu::{GpuAdapterInfo, GpuRenderer};
+pub use lower::{LowerError, color_from_ir, lower};
 pub use png::{PngError, encode_png, write_png};
 pub use renderer::{
     BackendInfo, BackendKind, MAX_DIMENSION, MAX_PIXELS, RenderError, Renderer, RgbaImage,
