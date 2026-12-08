@@ -23,6 +23,12 @@ use crate::frame::write_replacing;
 /// being read to the end. Otherwise the diagnostics are every problem
 /// loading and validation found.
 pub fn load_project(path: &Path) -> Result<Project, Vec<Diagnostic>> {
+    load_and_validate(&read_text(path)?)
+}
+
+/// Reads a file of at most [`MAX_INPUT_BYTES`] as UTF-8 text, with the errors
+/// [`load_project`] describes for reading.
+pub(crate) fn read_text(path: &Path) -> Result<String, Vec<Diagnostic>> {
     let bytes = read_at_most(path, MAX_INPUT_BYTES)
         .map_err(|err| vec![io_error(format!("cannot read {}: {err}", path.display()))])?;
     if bytes.len() > MAX_INPUT_BYTES {
@@ -35,14 +41,13 @@ pub fn load_project(path: &Path) -> Result<Project, Vec<Diagnostic>> {
             ),
         )]);
     }
-    let text = String::from_utf8(bytes).map_err(|err| {
+    String::from_utf8(bytes).map_err(|err| {
         vec![Diagnostic::new(
             ErrorCode::InvalidJson,
             "",
             format!("{} is not UTF-8 text: {err}", path.display()),
         )]
-    })?;
-    load_and_validate(&text)
+    })
 }
 
 /// The canonical `.eido` text of `project`, the one form

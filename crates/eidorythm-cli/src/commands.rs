@@ -3,19 +3,19 @@
 
 use std::cell::Cell;
 use std::fmt::Display;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::Path;
 
 use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
 use eidorythm_scene::{
-    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, MAX_INPUT_BYTES, Node,
-    NodeContent, Project, SaveError, Size, json_schema, to_canonical_string,
+    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, Node, NodeContent,
+    Project, SaveError, Size, json_schema, to_canonical_string,
 };
 use eidorythm_sdk::{
     Backend, BackendChoice, BackendInfo, BackendKind, Change, ChangeKind, ExportOptions, GpuStatus,
     OutputFormat, apply_edits, describe_environment, edit_json_schema, export_mp4,
-    export_png_sequence, ffmpeg_not_found, find_ffmpeg, parse_batch, plan_export, render_frame,
+    export_png_sequence, ffmpeg_not_found, find_ffmpeg, load_edits, plan_export, render_frame,
     save_project, write_png_file,
 };
 use eidorythm_time::Timestamp;
@@ -258,7 +258,7 @@ fn collect_nodes(nodes: &[Node], out: &mut Vec<NodeSummary>) {
     for node in nodes {
         out.push(NodeSummary {
             id: node.id.clone(),
-            kind: kind_name(&node.content),
+            kind: node.content.kind(),
         });
         if let NodeContent::Group(group) = &node.content {
             collect_nodes(&group.children, out);
@@ -277,20 +277,6 @@ fn frame_count(composition: &Composition) -> Option<u64> {
     let whole = frames.numer().div_euclid(frames.denom());
     let partial = i64::from(frames.numer().rem_euclid(frames.denom()) != 0);
     u64::try_from(whole.checked_add(partial)?).ok()
-}
-
-/// The `kind` string of a node, as written in the file.
-fn kind_name(content: &NodeContent) -> &'static str {
-    match content {
-        NodeContent::Group(_) => "group",
-        NodeContent::Rect(_) => "rect",
-        NodeContent::RoundedRect(_) => "rounded_rect",
-        NodeContent::Ellipse(_) => "ellipse",
-        NodeContent::Path(_) => "path",
-        NodeContent::Text(_) => "text",
-        NodeContent::Image(_) => "image",
-        NodeContent::Composition(_) => "composition",
-    }
 }
 
 /// The output of `inspect --time`: a composition evaluated at one time.
@@ -491,46 +477,13 @@ impl Output for Patch {
 /// renamed onto it. Any failure leaves the file byte for byte as it was.
 pub fn patch(project: &Path, edits: &Path) -> Result<Patch, Vec<Diagnostic>> {
     let mut edited = load(project)?;
-    let text = read_edits(edits)?;
-    let batch = parse_batch(&text)?;
+    let batch = load_edits(edits)?;
     let changes = apply_edits(&mut edited, &batch)?;
     save_project(project, &edited)?;
     Ok(Patch {
         file: project.display().to_string(),
         revision: edited.revision,
         changes,
-    })
-}
-
-/// Reads an edits file as UTF-8 text.
-///
-/// A file that cannot be read is [`ErrorCode::IoError`], one larger than
-/// [`MAX_INPUT_BYTES`] is [`ErrorCode::LimitInputSize`] without being read
-/// to the end, and bytes that are not UTF-8 are [`ErrorCode::InvalidJson`].
-fn read_edits(path: &Path) -> Result<String, Vec<Diagnostic>> {
-    let cap = u64::try_from(MAX_INPUT_BYTES)
-        .unwrap_or(u64::MAX)
-        .saturating_add(1);
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|file| file.take(cap).read_to_end(&mut bytes))
-        .map_err(|err| vec![io_error(format!("cannot read {}: {err}", path.display()))])?;
-    if bytes.len() > MAX_INPUT_BYTES {
-        return Err(vec![Diagnostic::new(
-            ErrorCode::LimitInputSize,
-            "",
-            format!(
-                "{} is larger than the limit of {MAX_INPUT_BYTES} bytes",
-                path.display()
-            ),
-        )]);
-    }
-    String::from_utf8(bytes).map_err(|err| {
-        vec![Diagnostic::new(
-            ErrorCode::InvalidJson,
-            "",
-            format!("{} is not UTF-8 text: {err}", path.display()),
-        )]
     })
 }
 
@@ -1000,7 +953,7 @@ fn tree_nodes(nodes: &[Node]) -> Vec<TreeNode> {
         .iter()
         .map(|node| TreeNode {
             id: node.id.clone(),
-            kind: kind_name(&node.content),
+            kind: node.content.kind(),
             composition: match &node.content {
                 NodeContent::Composition(reference) => Some(reference.composition.clone()),
                 _ => None,

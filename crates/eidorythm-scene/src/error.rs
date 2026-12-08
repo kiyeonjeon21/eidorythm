@@ -13,8 +13,7 @@ use serde::Serialize;
 /// six from rendering an evaluated scene to an image or exporting frames to a
 /// video (the `eidorythm` command-line tool and the `eidorythm-sdk` crate),
 /// and the last eleven from applying structured edits to a project (crate
-/// `eidorythm-edit`), which also reports [`ErrorCode::UnknownComposition`]
-/// for an edit naming a composition that does not exist.
+/// `eidorythm-edit`).
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
@@ -121,8 +120,9 @@ pub enum ErrorCode {
     WrongNodeKind,
     /// An edit gives a value of the wrong type or shape for its property.
     InvalidValue,
-    /// An edit names an impossible place: a parent that cannot hold children,
-    /// an index out of range or a move of a node into its own subtree.
+    /// An edit names an impossible place: an index out of range, a parent id
+    /// that names both a composition and a node, or a move of a node into its
+    /// own subtree.
     InvalidTarget,
     /// Undo was asked for with no applied batch left to undo.
     NothingToUndo,

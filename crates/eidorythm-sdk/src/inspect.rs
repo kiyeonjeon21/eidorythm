@@ -21,22 +21,6 @@ pub struct NodeInfo<'a> {
     pub depth: usize,
 }
 
-/// The kind of a node as written in the `kind` member of its content, such
-/// as `rounded_rect`.
-#[must_use]
-pub const fn node_kind(content: &NodeContent) -> &'static str {
-    match content {
-        NodeContent::Group(_) => "group",
-        NodeContent::Rect(_) => "rect",
-        NodeContent::RoundedRect(_) => "rounded_rect",
-        NodeContent::Ellipse(_) => "ellipse",
-        NodeContent::Path(_) => "path",
-        NodeContent::Text(_) => "text",
-        NodeContent::Image(_) => "image",
-        NodeContent::Composition(_) => "composition",
-    }
-}
-
 /// The node with id `id`, in any composition at any depth.
 ///
 /// Ids are unique in a valid project; otherwise the first node with the id
@@ -157,7 +141,7 @@ fn collect<'a>(
     for node in nodes {
         list.push(NodeInfo {
             id: &node.id,
-            kind: node_kind(&node.content),
+            kind: node.content.kind(),
             composition,
             parent,
             depth,

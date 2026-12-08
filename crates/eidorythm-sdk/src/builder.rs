@@ -14,7 +14,7 @@ use eidorythm_scene::{
 };
 use eidorythm_time::{Duration, FrameRate, Timestamp};
 
-use crate::inspect::{find_node_mut, node_kind};
+use crate::inspect::find_node_mut;
 
 /// A value a builder setter accepts for a property of type `T`: either one
 /// value, which makes the property static, or an [`Animatable`], such as the
@@ -267,7 +267,7 @@ impl ProjectBuilder {
                     Ok(())
                 }
                 other => {
-                    let kind = node_kind(other);
+                    let kind = other.kind();
                     Err(unplaced(
                         ErrorCode::WrongNodeKind,
                         format!(
@@ -483,7 +483,7 @@ impl NodeBuilder {
 
     /// Records that `setter` does not apply to this node's kind.
     fn not_for_kind(mut self, setter: &str, applies_to: &str) -> Self {
-        let kind = node_kind(&self.node.content);
+        let kind = self.node.content.kind();
         let mut diagnostic = Diagnostic::new(
             ErrorCode::WrongNodeKind,
             "",

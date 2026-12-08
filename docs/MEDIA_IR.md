@@ -402,7 +402,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `unknown_keyframe` | editing | An edit names a keyframe time the target property has no keyframe at, or a property that is not keyframed. |
 | `wrong_node_kind` | editing | An edit needs a node of another kind, for example a text edit on a rectangle or a child added to a node that is not a group. |
 | `invalid_value` | editing | An edit gives a value of the wrong type or shape for its property. |
-| `invalid_target` | editing | An edit names an impossible place: a parent that cannot hold children, an index out of range or a move of a node into its own subtree. |
+| `invalid_target` | editing | An edit names an impossible place: an index out of range, a parent id that names both a composition and a node, or a move of a node into its own subtree. |
 | `nothing_to_undo` | editing | Undo was asked for with no applied batch left to undo. |
 | `nothing_to_redo` | editing | Redo was asked for with no undone batch left to redo. |
 
@@ -412,7 +412,7 @@ Evaluating a project that was not validated can also return `dangling_compositio
 The `eidorythm` command-line tool (crate `eidorythm-cli`) reports `io_error` when it cannot read or write a file.
 The rendering codes come from its `frame` and `render` commands, which load the assets of the evaluated scene and render it; loading and validation never return them.
 The export codes come from its `render` command and the export functions of the `eidorythm-sdk` crate.
-The editing codes come from the crate `eidorythm-edit`, which also reports `unknown_composition` for an edit naming a composition that does not exist; loading and validation never return them.
+The editing codes come from the crate `eidorythm-edit`; loading and validation never return them.
 
 ## Resource limits
 

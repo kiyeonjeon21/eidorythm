@@ -191,20 +191,16 @@ fn index_nodes<'a>(
 ) {
     for (i, node) in nodes.iter().enumerate() {
         let path = format!("{prefix}/{i}");
-        if let NodeContent::Group(group) = &node.content {
-            index_nodes(
-                &group.children,
-                Parent::Node(&node.id),
-                &format!("{path}/content/children"),
-                index,
-            );
-        }
+        let children = format!("{path}/content/children");
         index.entry(node.id.as_str()).or_insert(Placed {
             node,
             path,
             parent,
             index: i,
         });
+        if let NodeContent::Group(group) = &node.content {
+            index_nodes(&group.children, Parent::Node(&node.id), &children, index);
+        }
     }
 }
 

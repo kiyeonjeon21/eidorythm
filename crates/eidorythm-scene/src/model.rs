@@ -277,6 +277,23 @@ pub enum NodeContent {
     Composition(CompositionRef),
 }
 
+impl NodeContent {
+    /// The kind as written in the `kind` member, such as `rounded_rect`.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Group(_) => "group",
+            Self::Rect(_) => "rect",
+            Self::RoundedRect(_) => "rounded_rect",
+            Self::Ellipse(_) => "ellipse",
+            Self::Path(_) => "path",
+            Self::Text(_) => "text",
+            Self::Image(_) => "image",
+            Self::Composition(_) => "composition",
+        }
+    }
+}
+
 /// The data of a `group` node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

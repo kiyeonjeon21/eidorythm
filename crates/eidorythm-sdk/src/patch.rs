@@ -1,7 +1,24 @@
 //! Applying structured edits to a project in place.
 
+use std::path::Path;
+
 use eidorythm_edit::{Change, EditBatch, apply_batch, diff, parse_batch};
 use eidorythm_scene::{Diagnostic, Project};
+
+use crate::project::read_text;
+
+/// Reads an edit batch from a JSON file.
+///
+/// # Errors
+///
+/// A file that cannot be read is [`eidorythm_scene::ErrorCode::IoError`],
+/// one larger than [`eidorythm_scene::MAX_INPUT_BYTES`] is `limit_input_size`
+/// without being read to the end, and bytes that are not UTF-8 are
+/// `invalid_json`. Otherwise the diagnostic is that of
+/// [`eidorythm_edit::parse_batch`].
+pub fn load_edits(path: &Path) -> Result<EditBatch, Vec<Diagnostic>> {
+    parse_batch(&read_text(path)?)
+}
 
 /// Applies `batch` to `project` atomically and returns what changed.
 ///

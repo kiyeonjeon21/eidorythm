@@ -209,24 +209,10 @@ pub(crate) enum Animated<'a> {
     Color(&'a mut Animatable<Color>),
 }
 
-/// The kind of a node as written in its `kind` member.
-pub(crate) const fn kind_name(content: &NodeContent) -> &'static str {
-    match content {
-        NodeContent::Group(_) => "group",
-        NodeContent::Rect(_) => "rect",
-        NodeContent::RoundedRect(_) => "rounded_rect",
-        NodeContent::Ellipse(_) => "ellipse",
-        NodeContent::Path(_) => "path",
-        NodeContent::Text(_) => "text",
-        NodeContent::Image(_) => "image",
-        NodeContent::Composition(_) => "composition",
-    }
-}
-
 /// The kind of a node with its indefinite article, for messages: `"a rect"`,
 /// `"an ellipse"`.
 pub(crate) fn with_article(content: &NodeContent) -> String {
-    let kind = kind_name(content);
+    let kind = content.kind();
     let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
         "an"
     } else {

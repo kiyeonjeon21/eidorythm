@@ -10,7 +10,8 @@
 //!   if the project stays valid.
 //! - [`apply_edits`] and [`apply_patch_str`] apply an [`EditBatch`] of typed
 //!   [`EditOperation`]s atomically, raising the project `revision` by one,
-//!   and return the [`Change`]s. The edit types come from `eidorythm-edit`.
+//!   and return the [`Change`]s; [`load_edits`] reads a batch from a JSON
+//!   file. The edit types come from `eidorythm-edit`.
 //! - [`load_project`] reads and validates a `.eido` file,
 //!   [`project_to_string`] writes the canonical text and [`save_project`]
 //!   writes it to a file.
@@ -100,6 +101,6 @@ pub use export::{
 };
 pub use ffmpeg::{Ffmpeg, ffmpeg_not_found, find_ffmpeg, find_ffmpeg_in};
 pub use frame::{render_frame, render_frame_at, write_png_file};
-pub use inspect::{NodeInfo, composition_ids, find_node, list_nodes, modify_node, node_kind};
-pub use patch::{apply_edits, apply_patch_str};
+pub use inspect::{NodeInfo, composition_ids, find_node, list_nodes, modify_node};
+pub use patch::{apply_edits, apply_patch_str, load_edits};
 pub use project::{evaluate, load_project, project_to_string, save_project};
