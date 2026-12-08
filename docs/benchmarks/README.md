@@ -6,12 +6,12 @@ Every performance number quoted in the project README comes from that file; this
 
 ## Recorded commit
 
-The binary was built from commit f3c54d0a303d5aa00dbabbcdb5c4bfadf3200e89 with a clean working tree.
+The binary was built from commit 8ed5fe6d799737790a1b828e60a039c67e114fb4 with a clean working tree.
 That commit contains the M8 fixes to the flagship fades, Demo E and Demo C, the `benchmark` command and the Criterion benchmarks.
 
 ## When and where
 
-- Date: 2026-12-08, 16:49 KST.
+- Date: 2026-12-08, 17:57 KST.
 - Machine: MacBook Air (model identifier Mac17,4).
 - CPU: Apple M5, 10 cores (4 Super and 6 Efficiency), as `sysctl -n machdep.cpu.brand_string hw.ncpu` and `system_profiler SPHardwareDataType` report.
 - Memory: 32 GB (`hw.memsize` 34359738368 bytes).

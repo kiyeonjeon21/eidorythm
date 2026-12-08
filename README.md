@@ -160,7 +160,7 @@ The reasons and every JSON key are in [ADR 0005](docs/adr/0005-benchmark-methodo
 ### Recorded run
 
 These figures are from the one recorded run, [docs/benchmarks/flagship-cpu.json](docs/benchmarks/flagship-cpu.json), the byte-for-byte output of `eidorythm benchmark --json` in a release build.
-It was built from commit `f3c54d0` (f3c54d0a303d5aa00dbabbcdb5c4bfadf3200e89), which contains the M8 fixes, with a clean working tree, and run on a MacBook Air (Mac17,4) with an Apple M5 under macOS 26.7.1, with rustc 1.94.1 and FFmpeg 8.1 from Homebrew.
+It was built from commit `8ed5fe6` (8ed5fe6d799737790a1b828e60a039c67e114fb4), which contains the M8 fixes, with a clean working tree, and run on a MacBook Air (Mac17,4) with an Apple M5 under macOS 26.7.1, with rustc 1.94.1 and FFmpeg 8.1 from Homebrew.
 [docs/benchmarks/README.md](docs/benchmarks/README.md) records the machine, the toolchain, the date and the exact commands.
 The figures are rounded to three significant digits; the JSON has the full values.
 
@@ -168,22 +168,22 @@ The workload is 1920 by 1080 at 30 fps, with 60 sample frames and 20 edit sample
 
 | Phase | JSON key | Recorded value |
 | --- | --- | --- |
-| Initialization: load, validate, backend and assets | `initialization.total_ms` | 1.35 ms |
-| Of which loading and validating the project | `initialization.load_validate_ms` | 1.34 ms |
-| Time to the first rendered frame | `time_to_first_frame_ms` | 2.70 ms |
-| Evaluation of one frame, mean | `evaluation.mean_ms` | 0.00611 ms |
-| CPU rendering of one frame, mean | `render.mean_ms` | 1.07 ms |
-| CPU rendering of one frame, median | `render.median_ms` | 1.14 ms |
-| CPU rendering rate, rendering alone | `render.frames_per_second` | 933 frames per second |
-| PNG encoding of one frame in memory, mean | `encoding.png.mean_ms` | 9.78 ms |
-| MP4 pipeline for 60 frames, total | `encoding.mp4.total_ms` | 389 ms |
-| Of which evaluating and rendering | `encoding.mp4.render_ms` | 77.1 ms |
-| Of which converting, piping and FFmpeg encoding | `encoding.mp4.encode_ms` | 312 ms |
-| Incremental edit: apply, evaluate and render, mean | `incremental_edit.mean_ms` | 2.88 ms |
-| Of which applying the edit batch, mean | `incremental_edit.apply_ms` | 1.68 ms |
-| Of which re-evaluating, mean | `incremental_edit.evaluate_ms` | 0.00541 ms |
+| Initialization: load, validate, backend and assets | `initialization.total_ms` | 1.30 ms |
+| Of which loading and validating the project | `initialization.load_validate_ms` | 1.29 ms |
+| Time to the first rendered frame | `time_to_first_frame_ms` | 2.59 ms |
+| Evaluation of one frame, mean | `evaluation.mean_ms` | 0.00576 ms |
+| CPU rendering of one frame, mean | `render.mean_ms` | 1.06 ms |
+| CPU rendering of one frame, median | `render.median_ms` | 1.11 ms |
+| CPU rendering rate, rendering alone | `render.frames_per_second` | 946 frames per second |
+| PNG encoding of one frame in memory, mean | `encoding.png.mean_ms` | 9.67 ms |
+| MP4 pipeline for 60 frames, total | `encoding.mp4.total_ms` | 397 ms |
+| Of which evaluating and rendering | `encoding.mp4.render_ms` | 78.9 ms |
+| Of which converting, piping and FFmpeg encoding | `encoding.mp4.encode_ms` | 318 ms |
+| Incremental edit: apply, evaluate and render, mean | `incremental_edit.mean_ms` | 2.93 ms |
+| Of which applying the edit batch, mean | `incremental_edit.apply_ms` | 1.73 ms |
+| Of which re-evaluating, mean | `incremental_edit.evaluate_ms` | 0.00555 ms |
 | Of which re-rendering, mean | `incremental_edit.render_ms` | 1.20 ms |
-| Peak resident memory of the process | `peak_rss_bytes` | 37617664 bytes |
+| Peak resident memory of the process | `peak_rss_bytes` | 37732352 bytes |
 
 These are one run on one machine: they show where time goes, not what another machine will measure.
 No other system was measured, and nothing here is a comparison with one.
