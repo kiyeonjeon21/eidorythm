@@ -1119,3 +1119,61 @@ fn frame_rejects_bad_arguments() {
         assert!(!Path::new(png).exists(), "{args:?}");
     }
 }
+
+/// The flagship project, `examples/flagship.eido`.
+fn flagship() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/flagship.eido")
+        .display()
+        .to_string()
+}
+
+#[test]
+fn frame_flagship_reports_size_time_and_backend() {
+    let dir = scratch("frame-flagship");
+    fs::create_dir_all(&dir).unwrap();
+    let png = dir.join("flagship.png");
+    let output = run(&[
+        "frame",
+        &flagship(),
+        "--time",
+        "2.5",
+        "--output",
+        png.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    assert!(
+        !stdout(&output).to_lowercase().contains("gpu"),
+        "{}",
+        stdout(&output)
+    );
+    assert_eq!(
+        json_stdout(&output),
+        json!({
+            "output": png.display().to_string(),
+            "composition": "flagship",
+            "time": "5/2",
+            "width": 1920,
+            "height": 1080,
+            "backend": { "name": "vello_cpu", "kind": "cpu" },
+        })
+    );
+    assert_eq!(png_header(&fs::read(&png).unwrap()), (1920, 1080, 8, 6));
+}
+
+#[test]
+fn frame_flagship_time_out_of_range() {
+    let dir = scratch("frame-flagship-time");
+    fs::create_dir_all(&dir).unwrap();
+    let flagship = flagship();
+    // The composition lasts 10 s, so 10 is just past its last instant.
+    for time in [&["--time", "10"][..], &["--time=-1"]] {
+        let mut args = vec![flagship.as_str()];
+        args.extend_from_slice(time);
+        args.extend_from_slice(&["--width", "480", "--height", "270"]);
+        let error = assert_frame_fails(&args, &dir.join("out.png"), "time_out_of_range");
+        assert_eq!(error["path"], "/compositions/0", "{time:?}");
+    }
+}
