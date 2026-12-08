@@ -3,19 +3,20 @@
 
 use std::cell::Cell;
 use std::fmt::Display;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Read, Write};
 use std::path::Path;
 
 use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
 use eidorythm_scene::{
-    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, Node, NodeContent,
-    Project, SaveError, Size, json_schema, to_canonical_string,
+    Asset, AssetKind, Color, Composition, Diagnostic, ErrorCode, FontWeight, MAX_INPUT_BYTES, Node,
+    NodeContent, Project, SaveError, Size, json_schema, to_canonical_string,
 };
 use eidorythm_sdk::{
-    Backend, BackendChoice, BackendInfo, BackendKind, ExportOptions, GpuStatus, OutputFormat,
-    describe_environment, export_mp4, export_png_sequence, ffmpeg_not_found, find_ffmpeg,
-    plan_export, render_frame, write_png_file,
+    Backend, BackendChoice, BackendInfo, BackendKind, Change, ChangeKind, ExportOptions, GpuStatus,
+    OutputFormat, apply_edits, describe_environment, edit_json_schema, export_mp4,
+    export_png_sequence, ffmpeg_not_found, find_ffmpeg, parse_batch, plan_export, render_frame,
+    save_project, write_png_file,
 };
 use eidorythm_time::Timestamp;
 use serde::Serialize;
@@ -452,6 +453,147 @@ fn load_and_evaluate(
     Ok((project, scene))
 }
 
+/// The output of `patch`.
+#[derive(Debug, Serialize)]
+pub struct Patch {
+    /// The patched project file, as given.
+    file: String,
+    /// The revision of the project after the edit.
+    revision: u64,
+    /// What changed, from the project before the edit to the one after, the
+    /// revision entry included.
+    changes: Vec<Change>,
+}
+
+impl Output for Patch {
+    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
+        writeln!(
+            out,
+            "patched {} to revision {}, {}",
+            self.file,
+            self.revision,
+            count(self.changes.len(), "change"),
+        )?;
+        for change in &self.changes {
+            writeln!(out, "  {}", change_line(change))?;
+        }
+        Ok(())
+    }
+}
+
+/// Applies the edit batch in the file `edits` to the project file `project`
+/// and writes the result back to `project`.
+///
+/// The project is loaded and validated, the edits file read (with the same
+/// size limit as a project file) and parsed, and the batch applied
+/// atomically. Only when all of that succeeded is the edited project written,
+/// in canonical form, to a temporary file next to `project` that is then
+/// renamed onto it. Any failure leaves the file byte for byte as it was.
+pub fn patch(project: &Path, edits: &Path) -> Result<Patch, Vec<Diagnostic>> {
+    let mut edited = load(project)?;
+    let text = read_edits(edits)?;
+    let batch = parse_batch(&text)?;
+    let changes = apply_edits(&mut edited, &batch)?;
+    save_project(project, &edited)?;
+    Ok(Patch {
+        file: project.display().to_string(),
+        revision: edited.revision,
+        changes,
+    })
+}
+
+/// Reads an edits file as UTF-8 text.
+///
+/// A file that cannot be read is [`ErrorCode::IoError`], one larger than
+/// [`MAX_INPUT_BYTES`] is [`ErrorCode::LimitInputSize`] without being read
+/// to the end, and bytes that are not UTF-8 are [`ErrorCode::InvalidJson`].
+fn read_edits(path: &Path) -> Result<String, Vec<Diagnostic>> {
+    let cap = u64::try_from(MAX_INPUT_BYTES)
+        .unwrap_or(u64::MAX)
+        .saturating_add(1);
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(cap).read_to_end(&mut bytes))
+        .map_err(|err| vec![io_error(format!("cannot read {}: {err}", path.display()))])?;
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(vec![Diagnostic::new(
+            ErrorCode::LimitInputSize,
+            "",
+            format!(
+                "{} is larger than the limit of {MAX_INPUT_BYTES} bytes",
+                path.display()
+            ),
+        )]);
+    }
+    String::from_utf8(bytes).map_err(|err| {
+        vec![Diagnostic::new(
+            ErrorCode::InvalidJson,
+            "",
+            format!("{} is not UTF-8 text: {err}", path.display()),
+        )]
+    })
+}
+
+/// The output of `diff`.
+#[derive(Debug, Serialize)]
+pub struct Diff {
+    /// Every difference, in the order [`eidorythm_sdk::diff`] gives; empty
+    /// when the projects are equal.
+    changes: Vec<Change>,
+}
+
+impl Output for Diff {
+    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
+        if self.changes.is_empty() {
+            return writeln!(out, "the projects are identical");
+        }
+        for change in &self.changes {
+            writeln!(out, "{}", change_line(change))?;
+        }
+        Ok(())
+    }
+}
+
+/// Lists the structured differences from the project file `before` to the
+/// project file `after`, after loading and validating both.
+pub fn diff(before: &Path, after: &Path) -> Result<Diff, Vec<Diagnostic>> {
+    let before = load(before);
+    let after = load(after);
+    let (before, after) = match (before, after) {
+        (Ok(before), Ok(after)) => (before, after),
+        (before, after) => {
+            let mut errors = before.err().unwrap_or_default();
+            errors.extend(after.err().unwrap_or_default());
+            return Err(errors);
+        }
+    };
+    Ok(Diff {
+        changes: eidorythm_sdk::diff(&before, &after),
+    })
+}
+
+/// One change as a line: the kind, the path, the id when there is one, and
+/// `before -> after` when both values are scalars, as in
+/// `changed /revision: 0 -> 1`.
+fn change_line(change: &Change) -> String {
+    let kind = match change.kind {
+        ChangeKind::Added => "added",
+        ChangeKind::Removed => "removed",
+        ChangeKind::Moved => "moved",
+        ChangeKind::Reordered => "reordered",
+        ChangeKind::Changed => "changed",
+    };
+    let mut line = format!("{kind} {}", change.path);
+    if let Some(id) = &change.id {
+        line.push_str(&format!(" (id {id:?})"));
+    }
+    let scalar = |value: &serde_json::Value| !value.is_object() && !value.is_array();
+    if change.kind == ChangeKind::Changed && scalar(&change.before) && scalar(&change.after) {
+        line.push_str(&format!(": {} -> {}", change.before, change.after));
+    }
+    line
+}
+
 /// The output of `frame`.
 #[derive(Debug, Serialize)]
 pub struct Frame {
@@ -886,4 +1028,11 @@ impl Output for Schema {
 /// The JSON Schema of the `.eido` format.
 pub fn schema() -> Schema {
     Schema(json_schema())
+}
+
+/// The JSON Schema of an edits file for `patch`: one edit batch.
+///
+/// Printed in the same form as [`eidorythm_sdk::edit_json_schema_string`].
+pub fn edit_schema() -> Schema {
+    Schema(edit_json_schema())
 }

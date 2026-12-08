@@ -1,4 +1,8 @@
-//! `eidorythm`: creates, validates, describes and renders `.eido` projects.
+//! `eidorythm`: creates, validates, describes, edits, compares and renders
+//! `.eido` projects.
+//!
+//! The commands are `init`, `validate`, `inspect`, `tree`, `patch`, `diff`,
+//! `frame`, `render`, `doctor` and `schema`.
 //!
 //! Every command that reads a project loads and validates it first, so a
 //! command either succeeds on a valid project or reports why the project is
@@ -7,12 +11,15 @@
 //! `error[code] path (node "id"): message` lines.
 //!
 //! Exit codes: 0 on success, 1 for an invalid project, a file that cannot be
-//! read or written, a project that cannot be evaluated at the requested time,
-//! an asset file that is missing or does not decode, a frame size outside the
-//! renderer limits, a frame range outside the composition, a scene that
-//! cannot be rendered, a GPU backend that was asked for and is unavailable,
-//! or an MP4 output without FFmpeg or that FFmpeg fails to encode, 2 for bad
-//! arguments. `doctor` always exits 0.
+//! read or written, an edits file that is not an edit batch, an edit that
+//! cannot apply or that was written against another project revision, a
+//! project that cannot be evaluated at the requested time, an asset file
+//! that is missing or does not decode, a frame size outside the renderer
+//! limits, a frame range outside the composition, a scene that cannot be
+//! rendered, a GPU backend that was asked for and is unavailable, or an MP4
+//! output without FFmpeg or that FFmpeg fails to encode, 2 for bad
+//! arguments. `diff` exits 0 whether or not the projects differ, and
+//! `doctor` always exits 0.
 
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -86,6 +93,36 @@ enum Command {
         /// The `.eido` file to describe.
         file: PathBuf,
         /// Prints the hierarchy as one nested JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Applies a batch of structured edits to a project file in place.
+    ///
+    /// The edits file is one JSON edit batch, as `schema --edits` describes.
+    /// The batch applies atomically: either every operation applies, the
+    /// project `revision` goes up by one and the file is rewritten in
+    /// canonical form, or nothing is written and the file stays byte for
+    /// byte as it was.
+    Patch {
+        /// The `.eido` file to edit.
+        project: PathBuf,
+        /// The JSON file with the edit batch to apply.
+        edits: PathBuf,
+        /// Prints the file, the new revision and the changes as one JSON
+        /// document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Lists the structured differences between two project files, with
+    /// nodes, assets and compositions matched by id.
+    ///
+    /// Exits 0 whether or not the projects differ.
+    Diff {
+        /// The `.eido` file to compare from.
+        before: PathBuf,
+        /// The `.eido` file to compare to.
+        after: PathBuf,
+        /// Prints `{"changes": [..]}` on stdout.
         #[arg(long)]
         json: bool,
     },
@@ -181,7 +218,11 @@ enum Command {
         json: bool,
     },
     /// Prints the JSON Schema of the `.eido` format.
-    Schema,
+    Schema {
+        /// Prints the JSON Schema of an edits file for `patch` instead.
+        #[arg(long)]
+        edits: bool,
+    },
 }
 
 /// The `--backend` values.
@@ -255,6 +296,20 @@ fn main() -> ExitCode {
         Command::Tree { file, json } => {
             report::report(&commands::tree(&file), json, FailureForm::Errors)
         }
+        Command::Patch {
+            project,
+            edits,
+            json,
+        } => report::report(
+            &commands::patch(&project, &edits),
+            json,
+            FailureForm::Errors,
+        ),
+        Command::Diff {
+            before,
+            after,
+            json,
+        } => report::report(&commands::diff(&before, &after), json, FailureForm::Errors),
         Command::Frame {
             file,
             time,
@@ -313,8 +368,12 @@ fn main() -> ExitCode {
             FailureForm::Errors,
         ),
         // The schema is JSON already, so there is no separate `--json` form.
-        Command::Schema => report::report(
-            &Ok::<_, Vec<_>>(commands::schema()),
+        Command::Schema { edits } => report::report(
+            &Ok::<_, Vec<_>>(if edits {
+                commands::edit_schema()
+            } else {
+                commands::schema()
+            }),
             false,
             FailureForm::Errors,
         ),

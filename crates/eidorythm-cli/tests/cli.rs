@@ -5,7 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use eidorythm_scene::{json_schema, json_schema_string, load_str, to_canonical_string};
+use eidorythm_scene::{
+    json_schema, json_schema_string, load_and_validate, load_str, to_canonical_string,
+};
+use eidorythm_sdk::{edit_json_schema, edit_json_schema_string};
 use serde_json::{Value, json};
 
 const BIN: &str = env!("CARGO_BIN_EXE_eidorythm");
@@ -273,6 +276,12 @@ fn a_missing_argument_is_a_usage_error() {
         &[],
         &["frobnicate"],
         &["schema", "--json"],
+        &["patch"],
+        &["patch", "project.eido"],
+        &["patch", "project.eido", "--json"],
+        &["diff"],
+        &["diff", "before.eido"],
+        &["diff", "before.eido", "--json"],
     ] {
         let output = run(args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
@@ -1892,4 +1901,426 @@ fn explicit_gpu_backend_is_unavailable_without_the_gpu_feature() {
     assert_eq!(stdout(&output), "");
     assert!(stderr(&output).contains("auto"), "{output:?}");
     assert_eq!(entry_names(&dir), ["project.eido"]);
+}
+
+/// The sample edits file, `examples/flagship-edit.json`.
+fn flagship_edit() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/flagship-edit.json")
+        .display()
+        .to_string()
+}
+
+/// Creates `dir` and copies the flagship into it as `copy.eido`.
+fn flagship_copy(dir: &Path) -> PathBuf {
+    fs::create_dir_all(dir).unwrap();
+    let copy = dir.join("copy.eido");
+    fs::copy(flagship(), &copy).unwrap();
+    copy
+}
+
+/// Writes `edits` as JSON to `dir/name`.
+fn write_edits(dir: &Path, name: &str, edits: &Value) -> PathBuf {
+    let path = dir.join(name);
+    fs::write(&path, serde_json::to_string_pretty(edits).unwrap()).unwrap();
+    path
+}
+
+/// The operation that updates the text of the flagship's `intro_title_1`.
+fn update_intro_title(text: &str) -> Value {
+    json!({ "op": "update_text", "node_id": "intro_title_1", "text": text })
+}
+
+/// Runs `patch <project> <edits>` with and without `--json`, asserts both
+/// fail with the error code `code` and leave the directory of the project
+/// byte for byte as it was, and returns the JSON errors.
+fn assert_patch_fails(project: &Path, edits: &Path, code: &str) -> Vec<Value> {
+    let dir = project.parent().unwrap();
+    let names = entry_names(dir);
+    let bytes = fs::read(project).unwrap();
+    let project = project.to_str().unwrap();
+    let edits = edits.to_str().unwrap();
+
+    let output = run(&["patch", project, edits, "--json"]);
+    let errors = json_errors(&output, false);
+    assert_eq!(errors[0]["code"], code, "{errors:?}");
+    assert_eq!(fs::read(project).unwrap(), bytes, "the project changed");
+    assert_eq!(entry_names(dir), names, "a file was left behind");
+
+    let output = run(&["patch", project, edits]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    let lines: Vec<&str> = stderr(&output).lines().collect();
+    assert_eq!(lines.len(), errors.len(), "{lines:?}");
+    for (line, error) in lines.iter().zip(&errors) {
+        let code = error["code"].as_str().unwrap();
+        assert!(line.starts_with(&format!("error[{code}] ")), "{line}");
+    }
+    assert_eq!(fs::read(project).unwrap(), bytes, "the project changed");
+    assert_eq!(entry_names(dir), names, "a file was left behind");
+    errors
+}
+
+/// Runs `diff <before> <after> --json` and returns the changes.
+fn diff_changes(before: &str, after: &str) -> Vec<Value> {
+    let output = run(&["diff", before, after, "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let document = json_stdout(&output);
+    assert_eq!(document.as_object().unwrap().len(), 1, "{document}");
+    document["changes"].as_array().unwrap().clone()
+}
+
+#[test]
+fn patch_applies_the_sample_edit_to_a_flagship_copy() {
+    // The end-to-end checks read this patched copy after the test has run.
+    let dir = scratch("patch_flagship_sample");
+    let copy = flagship_copy(&dir);
+    let copy_path = copy.to_str().unwrap();
+    let output = run(&["patch", copy_path, &flagship_edit(), "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let report = json_stdout(&output);
+    assert_eq!(report.as_object().unwrap().len(), 3, "{report}");
+    assert_eq!(report["file"], copy_path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(entry_names(&dir), ["copy.eido"], "a file was left behind");
+
+    let changes = diff_changes(&flagship(), copy_path);
+    assert_eq!(report["changes"], Value::Array(changes.clone()));
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert_eq!(
+        changes[0],
+        json!({ "kind": "changed", "path": "/revision", "id": null, "before": 0, "after": 1 })
+    );
+    assert_eq!(changes[1]["kind"], "changed");
+    assert_eq!(changes[1]["id"], "intro_title_1");
+    assert!(
+        changes[1]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("/content/text"),
+        "{changes:?}"
+    );
+    assert_eq!(changes[1]["before"], "Every frame,");
+    assert_eq!(changes[1]["after"], "Every edit,");
+
+    let text = fs::read_to_string(&copy).unwrap();
+    let project = load_and_validate(&text).unwrap();
+    assert_eq!(project.revision, 1);
+    assert_eq!(
+        to_canonical_string(&project).unwrap(),
+        text,
+        "not canonical"
+    );
+
+    let output = run(&["validate", copy_path, "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(json_stdout(&output), json!({ "valid": true, "errors": [] }));
+}
+
+#[test]
+fn patching_twice_raises_the_revision_twice() {
+    let dir = scratch("patch-twice");
+    let copy = flagship_copy(&dir);
+    let copy_path = copy.to_str().unwrap();
+    let first = write_edits(
+        &dir,
+        "first.json",
+        &json!({ "base_revision": 0, "operations": [update_intro_title("Once,")] }),
+    );
+    let second = write_edits(
+        &dir,
+        "second.json",
+        &json!({ "base_revision": 1, "operations": [update_intro_title("Twice,")] }),
+    );
+    for (edits, revision) in [(&first, 1), (&second, 2)] {
+        let output = run(&["patch", copy_path, edits.to_str().unwrap(), "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(json_stdout(&output)["revision"], revision);
+    }
+    let project = load_and_validate(&fs::read_to_string(&copy).unwrap()).unwrap();
+    assert_eq!(project.revision, 2);
+    let changes = diff_changes(&flagship(), copy_path);
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert_eq!(changes[0]["before"], 0);
+    assert_eq!(changes[0]["after"], 2);
+    assert_eq!(changes[1]["after"], "Twice,");
+    assert_eq!(
+        entry_names(&dir),
+        ["copy.eido", "first.json", "second.json"]
+    );
+}
+
+#[test]
+fn patch_text_names_the_file_revision_and_changes() {
+    let dir = scratch("patch-text");
+    let copy = flagship_copy(&dir);
+    let copy_path = copy.to_str().unwrap();
+    let output = run(&["patch", copy_path, &flagship_edit()]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let text = stdout(&output);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(
+        lines[0],
+        format!("patched {copy_path} to revision 1, 2 changes")
+    );
+    assert_eq!(lines[1], "  changed /revision: 0 -> 1");
+    assert!(lines[2].starts_with("  changed /compositions/"), "{text}");
+    assert!(
+        lines[2]
+            .ends_with(r#"/content/text (id "intro_title_1"): "Every frame," -> "Every edit,""#),
+        "{text}"
+    );
+}
+
+#[test]
+fn diff_of_a_file_against_itself_is_empty() {
+    let file = flagship();
+    assert_eq!(diff_changes(&file, &file), Vec::<Value>::new());
+    let output = run(&["diff", &file, &file]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stdout(&output), "the projects are identical\n");
+    assert_eq!(stderr(&output), "");
+}
+
+#[test]
+fn diff_text_lists_one_line_per_change() {
+    let dir = scratch("diff-text");
+    let copy = flagship_copy(&dir);
+    let copy_path = copy.to_str().unwrap();
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "operations": [
+            update_intro_title("Every edit,"),
+            { "op": "delete_node", "node_id": "intro_title_2" },
+        ] }),
+    );
+    let output = run(&["patch", copy_path, edits.to_str().unwrap(), "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+
+    let changes = diff_changes(&flagship(), copy_path);
+    let output = run(&["diff", &flagship(), copy_path]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let text = stdout(&output);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), changes.len(), "{text}");
+    assert_eq!(lines[0], "changed /revision: 0 -> 1");
+    for (line, change) in lines.iter().zip(&changes) {
+        let kind = change["kind"].as_str().unwrap();
+        let path = change["path"].as_str().unwrap();
+        assert!(line.starts_with(&format!("{kind} {path}")), "{line}");
+        if let Some(id) = change["id"].as_str() {
+            assert!(line.contains(&format!("(id {id:?})")), "{line}");
+        }
+    }
+    assert!(
+        lines.contains(
+            &r#"removed /compositions/0/nodes/1/content/children/8 (id "intro_title_2")"#
+        ),
+        "{text}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.ends_with(r#""Every frame," -> "Every edit,""#)),
+        "{text}"
+    );
+}
+
+#[test]
+fn diff_of_an_unloadable_file_is_an_error() {
+    let missing = scratch("diff-missing").join("absent.eido");
+    let missing = missing.to_str().unwrap();
+    let invalid = fixture("invalid/duplicate_id.eido");
+    let flagship = flagship();
+    for (before, after, code) in [
+        (missing, flagship.as_str(), "io_error"),
+        (flagship.as_str(), missing, "io_error"),
+        (invalid.as_str(), flagship.as_str(), "duplicate_id"),
+    ] {
+        let output = run(&["diff", before, after, "--json"]);
+        let errors = json_errors(&output, false);
+        assert_eq!(errors[0]["code"], code, "{errors:?}");
+
+        let output = run(&["diff", before, after]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(stdout(&output), "");
+        assert!(
+            stderr(&output).starts_with(&format!("error[{code}] ")),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn patch_with_an_unknown_node_id_changes_nothing() {
+    let dir = scratch("patch-unknown-node");
+    let copy = flagship_copy(&dir);
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "operations": [
+            { "op": "update_text", "node_id": "no_such_node", "text": "Hello" },
+        ] }),
+    );
+    let errors = assert_patch_fails(&copy, &edits, "unknown_node");
+    assert_eq!(errors[0]["path"], "/operations/0");
+}
+
+#[test]
+fn patch_with_a_bad_second_operation_changes_nothing() {
+    let dir = scratch("patch-bad-second");
+    let copy = flagship_copy(&dir);
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "operations": [
+            update_intro_title("Every edit,"),
+            { "op": "delete_node", "node_id": "no_such_node" },
+        ] }),
+    );
+    let errors = assert_patch_fails(&copy, &edits, "unknown_node");
+    assert_eq!(errors[0]["path"], "/operations/1");
+}
+
+#[test]
+fn patch_against_another_revision_is_a_conflict() {
+    let dir = scratch("patch-conflict");
+    let copy = flagship_copy(&dir);
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "base_revision": 7, "operations": [update_intro_title("Every edit,")] }),
+    );
+    let errors = assert_patch_fails(&copy, &edits, "revision_conflict");
+    assert_eq!(errors.len(), 1);
+
+    // The same batch written against the project's revision applies.
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "base_revision": 0, "operations": [update_intro_title("Every edit,")] }),
+    );
+    let output = run(&[
+        "patch",
+        copy.to_str().unwrap(),
+        edits.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(json_stdout(&output)["revision"], 1);
+}
+
+#[test]
+fn patch_rejects_an_edits_file_that_is_not_an_edit_batch() {
+    let dir = scratch("patch-not-a-batch");
+    let copy = flagship_copy(&dir);
+    let not_json = dir.join("not-json.json");
+    fs::write(&not_json, "this is not JSON\n").unwrap();
+    assert_patch_fails(&copy, &not_json, "invalid_json");
+
+    let unknown = write_edits(
+        &dir,
+        "unknown-op.json",
+        &json!({ "operations": [{ "op": "explode_node", "node_id": "intro_title_1" }] }),
+    );
+    let errors = assert_patch_fails(&copy, &unknown, "invalid_edit");
+    assert!(
+        errors[0]["path"]
+            .as_str()
+            .unwrap()
+            .starts_with("/operations/0"),
+        "{errors:?}"
+    );
+
+    // A project file is not an edit batch either.
+    assert_patch_fails(&copy, Path::new(&flagship()), "invalid_edit");
+}
+
+#[test]
+fn patch_with_a_missing_file_is_an_io_error() {
+    let dir = scratch("patch-missing");
+    let copy = flagship_copy(&dir);
+    let missing_edits = dir.join("absent.json");
+    let errors = assert_patch_fails(&copy, &missing_edits, "io_error");
+    assert!(
+        errors[0]["message"]
+            .as_str()
+            .unwrap()
+            .contains(missing_edits.to_str().unwrap())
+    );
+
+    let missing_project = dir.join("absent.eido");
+    let missing_project = missing_project.to_str().unwrap();
+    let edits = flagship_edit();
+    let output = run(&["patch", missing_project, &edits, "--json"]);
+    let errors = json_errors(&output, false);
+    assert_eq!(errors[0]["code"], "io_error");
+    let output = run(&["patch", missing_project, &edits]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert!(
+        stderr(&output).starts_with("error[io_error] "),
+        "{output:?}"
+    );
+    assert_eq!(entry_names(&dir), ["copy.eido"]);
+}
+
+#[test]
+fn patch_rewrites_a_non_canonical_project_canonically() {
+    let dir = scratch("patch-canonical");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("compact.eido");
+    let original: Value = serde_json::from_str(&fs::read_to_string(flagship()).unwrap()).unwrap();
+    let compact = serde_json::to_string(&original).unwrap();
+    fs::write(&file, &compact).unwrap();
+
+    let output = run(&["patch", file.to_str().unwrap(), &flagship_edit(), "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert_ne!(text, compact);
+    let project = load_and_validate(&text).unwrap();
+    assert_eq!(project.revision, 1);
+    assert_eq!(
+        to_canonical_string(&project).unwrap(),
+        text,
+        "not canonical"
+    );
+    assert_eq!(entry_names(&dir), ["compact.eido"]);
+}
+
+#[test]
+fn schema_edits_is_the_edit_batch_schema() {
+    let output = run(&["schema", "--edits"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    assert_eq!(stdout(&output), edit_json_schema_string());
+    let schema = json_stdout(&output);
+    assert!(schema.get("$schema").is_some());
+    assert_eq!(schema, edit_json_schema());
+    assert_ne!(schema, json_schema());
+    let text = stdout(&output);
+    for name in [
+        "create_node",
+        "delete_node",
+        "move_node",
+        "set_property",
+        "set_keyframe",
+        "insert_keyframe",
+        "remove_keyframe",
+        "reorder_layer",
+        "replace_asset",
+        "update_text",
+        "modify_time_range",
+    ] {
+        assert!(
+            text.contains(&format!("\"{name}\"")),
+            "the edit schema has no {name}"
+        );
+    }
 }
