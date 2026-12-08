@@ -145,8 +145,8 @@ struct Lowering<'a> {
     /// The depths of the nodes whose clips are open, innermost last.
     clips: Vec<usize>,
     /// One shaper per font, keyed by font asset id (`None` for the bundled
-    /// fonts) and the CSS weight of the node's `font_weight` ([`weight_key`]).
-    shapers: BTreeMap<(Option<&'a str>, u16), TextShaper>,
+    /// fonts) and the node's `font_weight`.
+    shapers: BTreeMap<(Option<&'a str>, FontWeight), TextShaper>,
 }
 
 impl<'a> Lowering<'a> {
@@ -329,7 +329,7 @@ impl<'a> Lowering<'a> {
         weight: FontWeight,
     ) -> Result<&mut TextShaper, LowerError> {
         let assets = self.assets;
-        let shaper = match self.shapers.entry((font, weight_key(weight))) {
+        let shaper = match self.shapers.entry((font, weight)) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let shaper = match font {
@@ -350,14 +350,6 @@ impl<'a> Lowering<'a> {
             }
         };
         Ok(shaper)
-    }
-}
-
-/// The CSS weight of a bundled font weight, used as a shaper cache key.
-fn weight_key(weight: FontWeight) -> u16 {
-    match weight {
-        FontWeight::Regular => 400,
-        FontWeight::Semibold => 600,
     }
 }
 

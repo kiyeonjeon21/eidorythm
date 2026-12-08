@@ -404,7 +404,9 @@ pub struct Text {
 }
 
 /// The weight of the built-in font of a `text` node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FontWeight {
     /// The regular weight of the bundled Inter.
