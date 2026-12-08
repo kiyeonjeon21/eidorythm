@@ -93,40 +93,16 @@ impl GpuRenderer {
 
     /// Acquires a GPU adapter and device and prepares Vello's pipelines.
     ///
+    /// The device and Vello's renderer live as long as the returned value, so
+    /// one `GpuRenderer` can render any number of frames.
+    ///
     /// # Errors
     ///
     /// Returns [`RenderError::NoAdapter`] when no adapter exists or the adapter
     /// cannot open a device, and [`RenderError::Backend`] when Vello cannot
     /// build its pipelines on the device.
     pub fn new() -> Result<Self, RenderError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            // Offscreen only: no surface, so no window.
-            compatible_surface: None,
-            ..Default::default()
-        }))
-        .map_err(|err| RenderError::NoAdapter(err.to_string()))?;
-        let info = adapter.get_info();
-        let adapter_info = GpuAdapterInfo {
-            name: info.name.clone(),
-            backend: format!("{:?}", info.backend),
-            device_type: format!("{:?}", info.device_type),
-        };
-
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("eidorythm"),
-            required_features: wgpu::Features::empty(),
-            required_limits: adapter.limits(),
-            ..Default::default()
-        }))
-        .map_err(|err| {
-            RenderError::NoAdapter(format!(
-                "adapter {} could not open a device: {err}",
-                adapter_info.name
-            ))
-        })?;
+        let (device, queue, adapter_info) = open_device()?;
 
         let errors = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&errors);
@@ -156,6 +132,21 @@ impl GpuRenderer {
         };
         gpu.take_errors()?;
         Ok(gpu)
+    }
+
+    /// Reports the adapter a [`GpuRenderer::new`] would run on, without
+    /// preparing Vello or rendering anything.
+    ///
+    /// It requests the adapter and opens a device the same way `new` does,
+    /// then closes the device again before returning.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::NoAdapter`] when no adapter exists or the adapter
+    /// cannot open a device.
+    pub fn probe_adapter() -> Result<GpuAdapterInfo, RenderError> {
+        let (_device, _queue, adapter_info) = open_device()?;
+        Ok(adapter_info)
     }
 
     /// The adapter this renderer runs on.
@@ -286,6 +277,10 @@ impl Renderer for GpuRenderer {
         }
         let scene = build_scene(list, width, height)?;
 
+        // The target texture, its view and the readback buffer (in
+        // `read_back`) are locals of this call and are released when it
+        // returns, so rendering many frames with one renderer holds only the
+        // device, the queue and Vello's pipelines between frames.
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("eidorythm target"),
             size: wgpu::Extent3d {
@@ -336,6 +331,40 @@ impl Renderer for GpuRenderer {
             pixels: pixels?,
         })
     }
+}
+
+/// Requests a high-performance adapter without a surface and opens a device
+/// on it.
+fn open_device() -> Result<(wgpu::Device, wgpu::Queue, GpuAdapterInfo), RenderError> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        // Offscreen only: no surface, so no window.
+        compatible_surface: None,
+        ..Default::default()
+    }))
+    .map_err(|err| RenderError::NoAdapter(err.to_string()))?;
+    let info = adapter.get_info();
+    let adapter_info = GpuAdapterInfo {
+        name: info.name.clone(),
+        backend: format!("{:?}", info.backend),
+        device_type: format!("{:?}", info.device_type),
+    };
+
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("eidorythm"),
+        required_features: wgpu::Features::empty(),
+        required_limits: adapter.limits(),
+        ..Default::default()
+    }))
+    .map_err(|err| {
+        RenderError::NoAdapter(format!(
+            "adapter {} could not open a device: {err}",
+            adapter_info.name
+        ))
+    })?;
+    Ok((device, queue, adapter_info))
 }
 
 /// Translates a validated draw list into a Vello scene, through the same
