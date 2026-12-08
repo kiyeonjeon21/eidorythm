@@ -109,16 +109,97 @@ If the output aspect ratio differs from the canvas, the scale is non-uniform and
 
 ## Backends
 
-The CPU backend (`CpuRenderer`, on `vello_cpu`) renders every draw command and is the correctness oracle.
-It is the only backend the `frame` command uses, and the backend name it reports is the one that actually rendered.
-The GPU backend (`GpuRenderer`, Vello on wgpu, behind the `gpu` cargo feature) accepts the same draw commands, but only the fixed probe scene is compared against the CPU backend, within the separate CPU-versus-GPU tolerance recorded in `docs/adr/0001-rendering-stack.md`.
+There are two backends, and both render every draw command:
+
+- The CPU backend (`CpuRenderer`, on `vello_cpu`, reported as `vello_cpu` of kind `cpu`) is the correctness oracle and is always available.
+- The GPU backend (`GpuRenderer`, Vello on wgpu, reported as `vello` of kind `gpu`) renders offscreen into a texture and reads it back.
+  It exists only in builds with the `gpu` cargo feature.
+
 No backend opens a window.
+
+A whole project reaches both backends the same way: the project is evaluated at a time, its assets are loaded, and the one `lower` step turns the evaluated scene into a draw list that either backend renders.
+Nothing about a project is specific to a backend, so the GPU output differs from the CPU output only by rasterization.
+The CPU-versus-GPU tolerance, and the differences measured on whole projects, are recorded in `docs/adr/0001-rendering-stack.md`.
+
+The `frame` and `render` commands, and `Backend::select` in `eidorythm-sdk` that they call, choose the backend from `--backend auto|gpu|cpu`:
+
+- `auto` uses the GPU backend when the build has the `gpu` feature and a GPU adapter and device open, and the CPU backend otherwise.
+- `gpu` uses the GPU backend, and is the error `backend_unavailable` when the build lacks the `gpu` feature or no adapter or device opens.
+- `cpu` uses the CPU backend and never initializes a GPU.
+
+The output size is checked against `MAX_DIMENSION` and `MAX_PIXELS` before the backend is chosen, so an oversized canvas is `limit_canvas_size` and no GPU work starts for it; `GpuRenderer::render` rejects an invalid size again on its own.
+The backend is chosen once per command, before the first frame, and never changes during it.
+One render owns one backend: a GPU render creates one wgpu device and one Vello renderer and reuses them for every frame, while the target texture and readback buffer of a frame are released when that frame is done.
+Every command reports the backend that actually rendered.
 
 ## Determinism
 
 Rendering the same evaluated scene at the same size with the CPU backend on the same machine gives identical pixels, and the same PNG bytes.
+Byte-identical output is claimed for the CPU backend only, that is for `--backend cpu`, or for `auto` where it falls back to the CPU.
+GPU output is compared with the CPU output within the CPU-versus-GPU tolerance, and is not claimed to be byte for byte identical to it or to an earlier GPU run.
 Lowering is pure: it reads no file, clock or random source.
 Identical output across different machines is not claimed; a different CPU may round antialiased edges or bilinear samples slightly differently, which is what the golden tolerance allows for.
+
+## Video and sequence export
+
+`render` (and `export_png_sequence` and `export_mp4` in `eidorythm-sdk`) renders a range of frames of one composition.
+
+### Frame timing
+
+The output frame rate is the composition's own unless `--fps` gives another one.
+Frame `k` shows the composition at exactly `k / fps` seconds, computed with exact rational arithmetic and never through a float, so frame 6 at 30 fps is the time `1/5`.
+A composition has `ceil(duration * fps)` frames, the frames whose time is before its end: the flagship has 300 frames at 30 fps and 600 at 60 fps.
+`--duration d` renders the frames `0..ceil(d * fps)`, and `--frames START..END` renders the half-open range of frame indices at the output frame rate.
+A different `--fps` resamples the composition: it changes how many frames are taken from it, not the speed or the length of its motion.
+An empty range, a range that ends after the last frame, or a duration that is not positive or is longer than the composition is `time_out_of_range`, and more than `MAX_FRAMES` (216000) frames is `limit_frame_count`.
+
+### PNG sequences
+
+A PNG sequence is a directory, created with its parents if it is missing, holding one 8-bit RGBA PNG per frame named `frame_{index:06}.png` after the output frame index, so the names sort in frame order and `--frames 60..84` writes `frame_000060.png` to `frame_000083.png`.
+Each file is written through a temporary file and renamed into place.
+A frame of a sequence is the same image `frame` renders at the same time and size, byte for byte on the CPU backend.
+A sequence needs no FFmpeg.
+
+### MP4 encoding
+
+An output path ending in `.mp4` is encoded by the `ffmpeg` program, run as a child process.
+It is looked up only on `PATH`, as the first directory there holding an executable `ffmpeg`; when there is none the export is `ffmpeg_not_found` before any frame is rendered, and nothing is written.
+
+- Every frame is composited over opaque black, each channel becoming `c * a / 255` rounded to the nearest integer, because the video has no alpha channel.
+  A frame with an opaque background, such as every frame of the flagship, is unchanged by it.
+- The composited frame is piped to FFmpeg's stdin as raw 8-bit RGB.
+- FFmpeg encodes it as H.264 with `libx264` in the `yuv420p` pixel format, at the exact output frame rate given as a fraction, with no audio track, into an MP4 file with the index at the front (`+faststart`).
+- `yuv420p` stores color at half resolution in both directions, so the width and height must be even; an odd size is `value_out_of_range` before anything is rendered.
+- FFmpeg writes to a hidden temporary file beside the output, `.<name>.<pid>.tmp`, which is renamed onto the output only after FFmpeg exits with status 0.
+  If a frame cannot be rendered, FFmpeg stops accepting frames or exits with a failure status, FFmpeg is stopped, the temporary file is removed and an existing output file is left as it was; an FFmpeg failure is `ffmpeg_failed`, with the end of what FFmpeg wrote on stderr in its message.
+  So a failed or interrupted encode never leaves a file at the output path.
+
+### Bounded buffering
+
+An export never collects its frames.
+The backend is selected and the assets are loaded once, and then each frame is evaluated, lowered, rendered and handed to the PNG writer or to FFmpeg before the next frame is evaluated, so one rendered frame is held in memory at a time, however long the export.
+FFmpeg's stderr is drained on a separate thread that keeps only its last 4096 bytes, so FFmpeg never blocks on a full pipe.
+
+## CPU versus GPU comparison tests
+
+The default `cargo test --workspace` compares the two backends only on the fixed probe scene, at 800 by 600 and 320 by 240 (`cpu_gpu_within_tolerance`).
+Every other default test that renders uses the CPU backend.
+
+The `project_cpu_gpu_` tests in `crates/eidorythm-render/tests/gpu_compare.rs` compare whole projects and are opt-in (`#[ignore]`):
+
+- `project_cpu_gpu_golden_fixtures` renders every golden fixture at its own size at 1/2 s.
+- `project_cpu_gpu_flagship` renders the flagship at 960 by 540 at 1, 5/2, 9/2 and 17/2 s.
+
+Each case is evaluated, its assets loaded and its scene lowered once, and that one draw list is rendered on the CPU backend and on one GPU device shared by all cases of the test; the two images must be within the CPU-versus-GPU tolerance.
+No case renders a canvas larger than 960 by 540, and the two tests take turns, so they never hold GPU devices at the same time.
+Run them with:
+
+```sh
+cargo test -p eidorythm-render --test gpu_compare -- --ignored project_cpu_gpu
+```
+
+This filter does not run `cpu_gpu_within_tolerance_at_size_limit`, the 4096 by 4096 comparison, which is never run casually because it fills half of Vello's command buffer.
+GPU runs stay few and small and always within `MAX_DIMENSION` and `MAX_PIXELS`, and no GPU render is run to find limits or to stress the GPU.
 
 ## Golden images
 

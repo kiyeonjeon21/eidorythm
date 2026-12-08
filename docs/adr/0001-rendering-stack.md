@@ -32,7 +32,7 @@ Licenses are the SPDX expressions published on crates.io for exactly that versio
 | `png` | 0.18.1 | MIT OR Apache-2.0 | 1.73 | PNG encoding |
 | `proptest` | 1.12.0 | MIT OR Apache-2.0 | 1.88 | Property tests (dev-dependency of `eidorythm-time`) |
 | `pollster` | 1.0.3 | MIT OR Apache-2.0 | 1.69 | Blocks on wgpu futures in the GPU backend (feature `gpu`) |
-| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | 1.71 | Probe JSON output (dev-dependency of `eidorythm-render`) |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | 1.71 | JSON output of the `probe` and `png_diff` examples (dev-dependency of `eidorythm-render`) |
 
 The versions are declared once, in `[workspace.dependencies]` of the root `Cargo.toml`.
 
@@ -65,8 +65,17 @@ The duplicates that `cargo tree -d` does report are:
 
 ### Feature gating
 
-`eidorythm-render` has a `gpu` feature, enabled by default, which is the only thing that enables the optional `vello`, `wgpu` and `pollster` dependencies.
+`eidorythm-render` has a `gpu` feature, enabled by default for the crate on its own, which is the only thing that enables the optional `vello`, `wgpu` and `pollster` dependencies.
 `cargo tree -p eidorythm-render --no-default-features -e normal` contains no `wgpu` and no `vello` crate; only `vello_cpu` and its `vello_common` remain.
+
+Within the workspace the GPU backend is opt-in at every step:
+
+- The workspace dependencies on `eidorythm-render` and `eidorythm-sdk` in the root `Cargo.toml` are declared with `default-features = false`, so a workspace crate gets the GPU backend only when it asks for it.
+- `eidorythm-sdk` has a `gpu` feature, off by default, which enables `eidorythm-render/gpu`.
+- `eidorythm-cli` has a `gpu` feature, on by default, which enables `eidorythm-sdk/gpu`, so a plain `cargo build -p eidorythm-cli` includes the GPU backend.
+
+`cargo build -p eidorythm-cli --no-default-features` builds a CPU-only binary, and `cargo tree -p eidorythm-cli --no-default-features -e normal` lists no `wgpu` and no `vello` crate; only `vello_cpu` and `vello_common` remain.
+In that build `--backend auto` renders on the CPU and `--backend gpu` is `backend_unavailable` with a message that names the `gpu` feature.
 Neither backend creates a window or a surface, and no window-creating crate such as `winit` is in the graph.
 
 `vello_cpu` is built without default features, with `std`, `text` and `u8_pipeline` only: the crate encodes PNGs itself and renders single-threaded.
@@ -164,10 +173,47 @@ Measured with the probe on an Apple M5 (Metal, integrated GPU) on 2026-12-08:
 
 Repeated runs give identical numbers.
 4096x4096 is the largest canvas the size limits accept.
-The opt-in `cpu_gpu_within_tolerance_at_size_limit` test compares it (`cargo test -p eidorythm-render --test gpu_compare -- --ignored`).
+The opt-in `cpu_gpu_within_tolerance_at_size_limit` test compares it, run on its own with `cargo test -p eidorythm-render --test gpu_compare -- --ignored cpu_gpu_within_tolerance_at_size_limit`.
 It is not part of the default `cargo test --workspace`, because it fills half of Vello's command buffer and a GPU hang there cannot be cancelled.
 Its maximum of 71 leaves a margin of only 1 below the threshold; the maximum tends to grow with the canvas size, so it is the measure most likely to need revisiting.
 At 800x600, 36342 of 480000 pixels differ at all, and 34057 of those by exactly 1.
+
+### Whole-project measurements
+
+Whole projects go through evaluation, asset loading and `lower` once and the same draw list is rendered on both backends.
+Measured on the same Apple M5 (Metal, integrated GPU) on 2026-12-08.
+
+The flagship frame at 2.5 s, rendered at 1920x1080 by `frame --backend cpu` and `frame --backend gpu` and compared with the `png_diff` example:
+
+| Case | Size | Max channel diff | Mean channel diff |
+| --- | --- | --- | --- |
+| `flagship.eido` at 5/2 s | 1920x1080 | 58 | 0.02799 |
+
+The cases of the opt-in `project_cpu_gpu_` tests (`cargo test -p eidorythm-render --test gpu_compare -- --ignored project_cpu_gpu`), with the means as the run printed them:
+
+| Case | Size | Max channel diff | Mean channel diff |
+| --- | --- | --- | --- |
+| `shapes` at 1/2 s | 192x128 | 61 | 0.05609 |
+| `stroke` at 1/2 s | 192x128 | 85 | 0.13643 |
+| `clip` at 1/2 s | 192x128 | 41 | 0.03525 |
+| `opacity` at 1/2 s | 192x112 | 9 | 0.06036 |
+| `layer_order` at 1/2 s | 128x128 | 42 | 0.07307 |
+| `transform` at 1/2 s | 192x128 | 31 | 0.04397 |
+| `text` at 1/2 s | 224x96 | 38 | 0.03375 |
+| `text_style` at 1/2 s | 256x112 | 55 | 0.04109 |
+| `image` at 1/2 s | 160x96 | 3 | 0.24650 |
+| `flagship.eido` at 1 s | 960x540 | 49 | 0.02361 |
+| `flagship.eido` at 5/2 s | 960x540 | 47 | 0.02366 |
+| `flagship.eido` at 9/2 s | 960x540 | 51 | 0.01172 |
+| `flagship.eido` at 17/2 s | 960x540 | 88 | 0.00677 |
+
+The 1920x1080 flagship frame is within both thresholds.
+Three cases of the `project_cpu_gpu_` run are not:
+
+- `stroke` and the flagship at 17/2 s exceed the maximum of 72, with 85 and 88, while their means stay below the threshold, so the excess is confined to few pixels.
+- `image` exceeds the mean of 0.15 with 0.24650, while no channel differs by more than 3: small differences spread over the three bilinearly sampled images, which cover almost half of the canvas.
+
+The `project_cpu_gpu_` tests assert the tolerance for every case, so these thresholds, or how these cases are compared, have to be revisited for whole projects.
 
 ### Why the backends differ
 
