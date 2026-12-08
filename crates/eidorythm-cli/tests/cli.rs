@@ -52,12 +52,21 @@ fn run_with_path(args: &[&str], path: &OsStr) -> Output {
         .unwrap()
 }
 
-/// Asserts that a `frame` or `render` run passes `--backend cpu`.
+/// Asserts that a `frame` or `render` run passes `--backend cpu`, and, in a
+/// build with the `gpu` feature, that a `benchmark` run does not ask for its
+/// GPU sample.
 fn assert_cpu_backend(args: &[&str]) {
     if matches!(args.first(), Some(&("frame" | "render"))) {
         assert!(
             args.windows(2).any(|pair| pair == ["--backend", "cpu"]),
             "a default test must render with --backend cpu: {args:?}"
+        );
+    }
+    if cfg!(feature = "gpu") && args.first() == Some(&"benchmark") {
+        assert!(
+            !args.windows(2).any(|pair| pair == ["--backend", "gpu"])
+                && !args.contains(&"--backend=gpu"),
+            "a default test must not benchmark the GPU: {args:?}"
         );
     }
 }
@@ -1758,6 +1767,236 @@ fn render_mp4_with_ffmpeg() {
     assert_eq!(entry_names(&dir), ["out.mp4", "project.eido"]);
 }
 
+/// The small `benchmark` workload of the tests: two frames at 320x180.
+const SMALL_BENCHMARK: [&str; 7] = [
+    "benchmark",
+    "--frames",
+    "2",
+    "--width",
+    "320",
+    "--height",
+    "180",
+];
+
+/// Reads `path` (keys joined by `.`) from `document`.
+fn at<'a>(document: &'a Value, path: &str) -> &'a Value {
+    path.split('.').fold(document, |value, key| &value[key])
+}
+
+/// Asserts the shape every `benchmark --json` report has on the small
+/// workload, apart from the MP4 and GPU parts, and returns the report.
+fn small_benchmark_report(output: &Output) -> Value {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(output), "");
+    let report = json_stdout(output);
+    // The test reads JSON into a sorted map, so the keys come sorted.
+    let keys: Vec<&str> = report
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "backend",
+            "encoding",
+            "evaluation",
+            "gpu",
+            "incremental_edit",
+            "initialization",
+            "peak_rss_bytes",
+            "render",
+            "time_to_first_frame_ms",
+            "workload",
+        ]
+    );
+    assert_eq!(
+        report["workload"],
+        json!({
+            "project": "flagship",
+            "composition": "flagship",
+            "width": 320,
+            "height": 180,
+            "frame_rate": "30",
+            "frames": 2,
+            "edit_samples": 20,
+        })
+    );
+    assert_eq!(
+        report["backend"],
+        json!({ "name": "vello_cpu", "kind": "cpu" })
+    );
+    assert_eq!(report["initialization"]["samples"], 1);
+    for path in [
+        "initialization.load_validate_ms",
+        "initialization.total_ms",
+        "time_to_first_frame_ms",
+        "evaluation.mean_ms",
+        "render.mean_ms",
+        "render.frames_per_second",
+        "encoding.png.mean_ms",
+        "incremental_edit.mean_ms",
+        "incremental_edit.apply_ms",
+        "incremental_edit.evaluate_ms",
+        "incremental_edit.render_ms",
+    ] {
+        let value = at(&report, path)
+            .as_f64()
+            .unwrap_or_else(|| panic!("{path}"));
+        assert!(value > 0.0, "{path} = {value}");
+    }
+    for path in ["initialization.backend_ms", "initialization.assets_ms"] {
+        assert!(at(&report, path).as_f64().unwrap() >= 0.0, "{path}");
+    }
+    for (phase, samples) in [
+        ("evaluation", 2),
+        ("render", 2),
+        ("encoding.png", 2),
+        ("incremental_edit", 20),
+    ] {
+        let timings = at(&report, phase);
+        assert_eq!(timings["samples"], samples, "{phase}");
+        let min = timings["min_ms"].as_f64().unwrap();
+        let median = timings["median_ms"].as_f64().unwrap();
+        let max = timings["max_ms"].as_f64().unwrap();
+        assert!(
+            min > 0.0 && min <= median && median <= max,
+            "{phase}: {timings}"
+        );
+    }
+    let fps = report["render"]["frames_per_second"].as_f64().unwrap();
+    let mean = report["render"]["mean_ms"].as_f64().unwrap();
+    assert!((fps - 1000.0 / mean).abs() < 1e-6 * fps, "{fps} {mean}");
+    if cfg!(unix) {
+        assert!(report["peak_rss_bytes"].as_u64().unwrap() > 1024 * 1024);
+    }
+    report
+}
+
+#[test]
+fn benchmark_reports_every_phase_on_the_cpu_as_json() {
+    let mut args = SMALL_BENCHMARK.to_vec();
+    args.push("--json");
+    let report = small_benchmark_report(&run(&args));
+    assert_eq!(report["gpu"], json!({ "status": "not_requested" }));
+    let mp4 = &report["encoding"]["mp4"];
+    match mp4["status"].as_str().unwrap() {
+        "measured" => {
+            assert_eq!(mp4["frames"], 2, "{mp4}");
+            let total = mp4["total_ms"].as_f64().unwrap();
+            let render = mp4["render_ms"].as_f64().unwrap();
+            let encode = mp4["encode_ms"].as_f64().unwrap();
+            assert!(render > 0.0 && encode > 0.0, "{mp4}");
+            assert!((total - (render + encode)).abs() < 1e-5, "{mp4}");
+        }
+        "skipped" => assert!(ffmpeg_on_path().is_none(), "{mp4}"),
+        other => panic!("unexpected MP4 status {other}"),
+    }
+}
+
+#[test]
+fn benchmark_prints_every_phase_as_text() {
+    let output = run(&SMALL_BENCHMARK);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(stderr(&output), "");
+    let text = stdout(&output);
+    for line in [
+        "workload: flagship (composition flagship), 320x180 at 30 fps, 2 frames, 20 edit samples\n",
+        "backend: vello_cpu on the CPU\n",
+        "initialization: ",
+        "time to first frame: ",
+        "evaluation: mean ",
+        "render: mean ",
+        "frames per second",
+        "PNG encoding: mean ",
+        "MP4 encoding: ",
+        "incremental edit: mean ",
+        "peak memory: ",
+        "GPU: not requested\n",
+    ] {
+        assert!(text.contains(line), "{line:?} missing from {text}");
+    }
+}
+
+#[test]
+fn benchmark_without_ffmpeg_skips_the_mp4_measurement() {
+    let dir = scratch("benchmark-no-ffmpeg");
+    fs::create_dir_all(&dir).unwrap();
+    let mut args = SMALL_BENCHMARK.to_vec();
+    args.push("--json");
+    let report = small_benchmark_report(&run_with_path(&args, dir.as_os_str()));
+    let mp4 = report["encoding"]["mp4"].as_object().unwrap();
+    assert_eq!(mp4.len(), 2, "{mp4:?}");
+    assert_eq!(mp4["status"], "skipped");
+    assert!(
+        mp4["reason"].as_str().unwrap().contains("ffmpeg"),
+        "{mp4:?}"
+    );
+    assert_eq!(report["gpu"], json!({ "status": "not_requested" }));
+}
+
+#[test]
+fn help_lists_the_benchmark_command() {
+    let output = run(&["--help"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(
+        stdout(&output)
+            .lines()
+            .any(|line| line.trim_start().starts_with("benchmark ")),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn benchmark_bad_arguments_are_usage_errors() {
+    for args in [
+        &["benchmark", "--frames", "0"][..],
+        &["benchmark", "--frames", "1001"],
+        &["benchmark", "--frames", "-1"],
+        &["benchmark", "--frames", "many"],
+        &["benchmark", "--width", "320"],
+        &["benchmark", "--height", "180", "--json"],
+        &["benchmark", "--backend", "auto"],
+        &["benchmark", "--backend", "metal"],
+        &["benchmark", "--width", "wide", "--height", "180"],
+        &["benchmark", "flagship.eido"],
+    ] {
+        let output = run(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+    }
+}
+
+#[test]
+fn benchmark_refuses_an_oversized_canvas() {
+    let args = [
+        "benchmark",
+        "--frames",
+        "2",
+        "--width",
+        "8192",
+        "--height",
+        "8192",
+        "--json",
+    ];
+    let errors = json_errors(&run(&args), false);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "limit_canvas_size");
+    assert!(
+        errors[0]["message"].as_str().unwrap().contains("8192x8192"),
+        "{errors:?}"
+    );
+
+    let output = run(&args[..args.len() - 1]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert!(
+        stderr(&output).starts_with("error[limit_canvas_size] "),
+        "{output:?}"
+    );
+}
+
 /// Runs the binary with `args` without the CPU-only rule of [`run`], with an
 /// empty `PATH`. Only tests of a build without the `gpu` feature use it, so
 /// no GPU can be opened.
@@ -1901,6 +2140,43 @@ fn explicit_gpu_backend_is_unavailable_without_the_gpu_feature() {
     assert_eq!(stdout(&output), "");
     assert!(stderr(&output).contains("auto"), "{output:?}");
     assert_eq!(entry_names(&dir), ["project.eido"]);
+}
+
+#[cfg(not(feature = "gpu"))]
+#[test]
+fn benchmark_skips_the_gpu_sample_without_the_gpu_feature() {
+    let mut args = SMALL_BENCHMARK.to_vec();
+    args.extend_from_slice(&["--backend", "gpu", "--json"]);
+    let report = small_benchmark_report(&run_without_gpu_feature(&args));
+    let gpu = report["gpu"].as_object().unwrap();
+    assert_eq!(gpu.len(), 2, "{gpu:?}");
+    assert_eq!(gpu["status"], "skipped");
+    assert!(
+        gpu["reason"].as_str().unwrap().contains("feature"),
+        "{gpu:?}"
+    );
+    // The empty PATH has no FFmpeg either.
+    assert_eq!(report["encoding"]["mp4"]["status"], "skipped");
+
+    let mut args = SMALL_BENCHMARK.to_vec();
+    args.extend_from_slice(&["--backend", "gpu"]);
+    let output = run_without_gpu_feature(&args);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert!(stdout(&output).contains("GPU: skipped: "), "{output:?}");
+
+    // An oversized GPU canvas is refused before anything runs.
+    let output = run_without_gpu_feature(&[
+        "benchmark",
+        "--backend",
+        "gpu",
+        "--width",
+        "8192",
+        "--height",
+        "8192",
+        "--json",
+    ]);
+    let errors = json_errors(&output, false);
+    assert_eq!(errors[0]["code"], "limit_canvas_size");
 }
 
 /// The sample edits file, `examples/flagship-edit.json`.

@@ -45,6 +45,11 @@ serde_path_to_error = "0.1.20"
 # features, so no HTTP or file reference resolver.
 jsonschema = { version = "0.65.0", default-features = false }
 
+# The peak resident set size `eidorythm benchmark` reports, through the safe
+# `getrusage` wrapper of its `resource` feature (MIT). rustix 1.1.6 has no
+# getrusage, and the SDK forbids unsafe code, so libc cannot be called directly.
+nix = { version = "0.32.0", default-features = false, features = ["resource"] }
+
 # Command-line parsing for the eidorythm binary; the crate adds the derive
 # feature.
 clap = "4.6.10"

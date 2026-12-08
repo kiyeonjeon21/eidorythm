@@ -29,6 +29,9 @@
 //!   [`export_png_sequence`] and [`export_mp4`] render them one at a time,
 //!   keeping one frame in memory. MP4 encoding runs the `ffmpeg` program
 //!   [`find_ffmpeg`] finds on `PATH`.
+//! - [`run_benchmark`] measures a project and an edit batch phase by phase:
+//!   initialization, evaluation, CPU rendering, PNG and MP4 encoding and
+//!   incremental edits, and a small GPU sample only when asked.
 //! - [`describe_environment`] reports the GPU adapter, the backends, FFmpeg
 //!   and the canvas limits.
 //!
@@ -67,6 +70,7 @@
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod backend;
+mod benchmark;
 mod builder;
 mod doctor;
 mod export;
@@ -81,6 +85,11 @@ mod project;
 pub use eidorythm_scene as scene;
 
 pub use backend::{Backend, BackendChoice, ParseBackendChoiceError, check_size};
+pub use benchmark::{
+    BenchmarkOptions, BenchmarkReport, DEFAULT_BENCHMARK_FRAMES, DEFAULT_EDIT_SAMPLES, EditTimings,
+    GPU_SAMPLE_FRAMES, GPU_SAMPLE_SIZE, GpuMeasurement, Initialization, MAX_BENCHMARK_FRAMES,
+    MAX_EDIT_SAMPLES, Mp4Measurement, Timings, run_benchmark,
+};
 pub use builder::{IntoAnimatable, NodeBuilder, ProjectBuilder, animate, rgb, rgba, size, vec2};
 pub use doctor::{Environment, FfmpegInfo, GpuAdapter, GpuStatus, describe_environment};
 pub use eidorythm_edit::{

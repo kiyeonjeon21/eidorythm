@@ -143,7 +143,7 @@ impl Backend {
 ///
 /// Each build's real opener constructs only some variants; the selection
 /// tests construct all of them.
-enum GpuOpen {
+pub(crate) enum GpuOpen {
     /// A GPU renderer, ready to render.
     #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
     Ready(Box<dyn Renderer>),
@@ -158,7 +158,7 @@ enum GpuOpen {
 
 /// Opens the GPU backend of this build.
 #[cfg(feature = "gpu")]
-fn open_gpu() -> GpuOpen {
+pub(crate) fn open_gpu() -> GpuOpen {
     match eidorythm_render::GpuRenderer::new() {
         Ok(gpu) => GpuOpen::Ready(Box::new(gpu)),
         Err(err) => GpuOpen::Unavailable(err.to_string()),
@@ -167,13 +167,13 @@ fn open_gpu() -> GpuOpen {
 
 /// Opens the GPU backend of this build, which has none.
 #[cfg(not(feature = "gpu"))]
-fn open_gpu() -> GpuOpen {
+pub(crate) fn open_gpu() -> GpuOpen {
     GpuOpen::FeatureDisabled
 }
 
 /// [`Backend::select`] with the GPU opened by `open_gpu`, which is called at
 /// most once and only after the size check passed.
-fn select_with(
+pub(crate) fn select_with(
     choice: BackendChoice,
     width: u32,
     height: u32,

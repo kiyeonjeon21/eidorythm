@@ -13,12 +13,13 @@ use eidorythm_scene::{
     Project, SaveError, Size, json_schema, to_canonical_string,
 };
 use eidorythm_sdk::{
-    Backend, BackendChoice, BackendInfo, BackendKind, Change, ChangeKind, ExportOptions, GpuStatus,
-    OutputFormat, apply_edits, describe_environment, edit_json_schema, export_mp4,
+    Backend, BackendChoice, BackendInfo, BackendKind, BenchmarkOptions, BenchmarkReport, Change,
+    ChangeKind, DEFAULT_EDIT_SAMPLES, ExportOptions, GpuMeasurement, GpuStatus, Mp4Measurement,
+    OutputFormat, Timings, apply_edits, describe_environment, edit_json_schema, export_mp4,
     export_png_sequence, ffmpeg_not_found, find_ffmpeg, load_edits, plan_export, render_frame,
-    save_project, write_png_file,
+    run_benchmark, save_project, write_png_file,
 };
-use eidorythm_time::Timestamp;
+use eidorythm_time::{Rational, Timestamp};
 use serde::Serialize;
 
 use crate::report::Output;
@@ -739,6 +740,357 @@ pub fn render(
         frame_count: plan.frame_count(),
         backend: BackendName::new(backend.info()),
     })
+}
+
+/// The project `benchmark` measures, built into the binary.
+const BENCHMARK_PROJECT: &str = include_str!("../../../examples/flagship.eido");
+
+/// The edit batch `benchmark` applies: it changes the text of
+/// `intro_title_1`.
+const BENCHMARK_EDITS: &str = include_str!("../../../examples/flagship-edit.json");
+
+/// The name of the measured project in the `benchmark` output.
+const BENCHMARK_PROJECT_NAME: &str = "flagship";
+
+/// The output of `benchmark`. Every duration is in milliseconds.
+#[derive(Debug, Serialize)]
+pub struct Benchmark {
+    /// What was measured.
+    workload: BenchmarkWorkload,
+    /// The backend every CPU measurement ran on.
+    backend: BackendName,
+    /// Loading and validating the project, creating the backend and loading
+    /// assets, measured once.
+    initialization: BenchmarkInitialization,
+    /// From the start of initialization until the first frame was rendered
+    /// in memory.
+    time_to_first_frame_ms: f64,
+    /// Evaluating the composition at each sample time.
+    evaluation: BenchmarkTimings,
+    /// Lowering and rendering each evaluated sample on the CPU.
+    render: BenchmarkRender,
+    /// PNG encoding in memory and MP4 encoding with FFmpeg.
+    encoding: BenchmarkEncoding,
+    /// Applying the edit batch, re-evaluating and re-rendering.
+    incremental_edit: BenchmarkEdit,
+    /// The peak resident set size of the process in bytes, or `null` where it
+    /// cannot be read.
+    peak_rss_bytes: Option<u64>,
+    /// The GPU sample.
+    gpu: BenchmarkGpu,
+}
+
+/// The workload in [`Benchmark`].
+#[derive(Debug, Serialize)]
+struct BenchmarkWorkload {
+    project: &'static str,
+    composition: String,
+    width: u32,
+    height: u32,
+    /// The exact frame rate, such as `30`.
+    frame_rate: String,
+    frames: u32,
+    edit_samples: u32,
+}
+
+/// The initialization in [`Benchmark`].
+#[derive(Debug, Serialize)]
+struct BenchmarkInitialization {
+    /// Always 1.
+    samples: u32,
+    load_validate_ms: f64,
+    backend_ms: f64,
+    assets_ms: f64,
+    /// The sum of the three parts.
+    total_ms: f64,
+}
+
+/// Summary statistics of a phase in [`Benchmark`].
+#[derive(Debug, Serialize)]
+struct BenchmarkTimings {
+    samples: u32,
+    mean_ms: f64,
+    median_ms: f64,
+    min_ms: f64,
+    max_ms: f64,
+}
+
+impl From<Timings> for BenchmarkTimings {
+    fn from(timings: Timings) -> Self {
+        Self {
+            samples: timings.samples,
+            mean_ms: timings.mean_ms,
+            median_ms: timings.median_ms,
+            min_ms: timings.min_ms,
+            max_ms: timings.max_ms,
+        }
+    }
+}
+
+impl Display for BenchmarkTimings {
+    /// `mean 1.000 ms, median 1.000 ms, min 1.000 ms, max 1.000 ms (3 samples)`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "mean {:.3} ms, median {:.3} ms, min {:.3} ms, max {:.3} ms ({})",
+            self.mean_ms,
+            self.median_ms,
+            self.min_ms,
+            self.max_ms,
+            count(self.samples, "sample")
+        )
+    }
+}
+
+/// The rendering in [`Benchmark`].
+#[derive(Debug, Serialize)]
+struct BenchmarkRender {
+    #[serde(flatten)]
+    timings: BenchmarkTimings,
+    /// `1000 / mean_ms`.
+    frames_per_second: f64,
+}
+
+/// The encoding in [`Benchmark`].
+#[derive(Debug, Serialize)]
+struct BenchmarkEncoding {
+    png: BenchmarkTimings,
+    mp4: BenchmarkMp4,
+}
+
+/// MP4 encoding in [`Benchmark`], or why it was skipped.
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum BenchmarkMp4 {
+    Measured {
+        frames: u32,
+        /// The whole pipeline.
+        total_ms: f64,
+        /// The evaluation and rendering inside it.
+        render_ms: f64,
+        /// `total_ms - render_ms`.
+        encode_ms: f64,
+    },
+    Skipped {
+        reason: String,
+    },
+}
+
+/// The incremental edit in [`Benchmark`].
+#[derive(Debug, Serialize)]
+struct BenchmarkEdit {
+    /// Each sample's total of the three parts.
+    #[serde(flatten)]
+    timings: BenchmarkTimings,
+    /// The mean of applying the batch.
+    apply_ms: f64,
+    /// The mean of re-evaluating the edited frame.
+    evaluate_ms: f64,
+    /// The mean of re-rendering it.
+    render_ms: f64,
+}
+
+/// The GPU sample in [`Benchmark`].
+#[derive(Debug, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum BenchmarkGpu {
+    NotRequested,
+    Skipped {
+        reason: String,
+    },
+    Measured {
+        backend: BackendName,
+        width: u32,
+        height: u32,
+        frames: u32,
+        mean_ms: f64,
+        frames_per_second: f64,
+    },
+}
+
+impl Benchmark {
+    fn new(report: BenchmarkReport) -> Self {
+        Self {
+            workload: BenchmarkWorkload {
+                project: BENCHMARK_PROJECT_NAME,
+                composition: report.composition,
+                width: report.width,
+                height: report.height,
+                frame_rate: report.frame_rate.to_string(),
+                frames: report.frames,
+                edit_samples: report.edit_samples,
+            },
+            backend: BackendName::new(report.backend),
+            initialization: BenchmarkInitialization {
+                samples: 1,
+                load_validate_ms: report.initialization.load_validate_ms,
+                backend_ms: report.initialization.backend_ms,
+                assets_ms: report.initialization.assets_ms,
+                total_ms: report.initialization.total_ms,
+            },
+            time_to_first_frame_ms: report.time_to_first_frame_ms,
+            evaluation: report.evaluation.into(),
+            render: BenchmarkRender {
+                frames_per_second: report.render.per_second(),
+                timings: report.render.into(),
+            },
+            encoding: BenchmarkEncoding {
+                png: report.png_encoding.into(),
+                mp4: match report.mp4 {
+                    Mp4Measurement::Measured {
+                        frames,
+                        total_ms,
+                        render_ms,
+                        encode_ms,
+                    } => BenchmarkMp4::Measured {
+                        frames,
+                        total_ms,
+                        render_ms,
+                        encode_ms,
+                    },
+                    Mp4Measurement::Skipped { reason } => BenchmarkMp4::Skipped { reason },
+                },
+            },
+            incremental_edit: BenchmarkEdit {
+                timings: report.incremental_edit.total.into(),
+                apply_ms: report.incremental_edit.apply_ms,
+                evaluate_ms: report.incremental_edit.evaluate_ms,
+                render_ms: report.incremental_edit.render_ms,
+            },
+            peak_rss_bytes: report.peak_rss_bytes,
+            gpu: match report.gpu {
+                GpuMeasurement::NotRequested => BenchmarkGpu::NotRequested,
+                GpuMeasurement::Skipped { reason } => BenchmarkGpu::Skipped { reason },
+                GpuMeasurement::Measured {
+                    backend,
+                    width,
+                    height,
+                    render,
+                } => BenchmarkGpu::Measured {
+                    backend: BackendName::new(backend),
+                    width,
+                    height,
+                    frames: render.samples,
+                    mean_ms: render.mean_ms,
+                    frames_per_second: render.per_second(),
+                },
+            },
+        }
+    }
+}
+
+impl Output for Benchmark {
+    fn write_text(&self, out: &mut dyn Write) -> io::Result<()> {
+        let workload = &self.workload;
+        writeln!(
+            out,
+            "workload: {} (composition {}), {}x{} at {} fps, {}, {}",
+            workload.project,
+            workload.composition,
+            workload.width,
+            workload.height,
+            workload.frame_rate,
+            count(workload.frames, "frame"),
+            count(workload.edit_samples, "edit sample"),
+        )?;
+        writeln!(out, "backend: {}", self.backend)?;
+        let init = &self.initialization;
+        writeln!(
+            out,
+            "initialization: {:.3} ms (load and validate {:.3} ms, backend {:.3} ms, assets {:.3} ms)",
+            init.total_ms, init.load_validate_ms, init.backend_ms, init.assets_ms
+        )?;
+        writeln!(
+            out,
+            "time to first frame: {:.3} ms",
+            self.time_to_first_frame_ms
+        )?;
+        writeln!(out, "evaluation: {}", self.evaluation)?;
+        writeln!(
+            out,
+            "render: {}, {:.1} frames per second",
+            self.render.timings, self.render.frames_per_second
+        )?;
+        writeln!(out, "PNG encoding: {}", self.encoding.png)?;
+        match &self.encoding.mp4 {
+            BenchmarkMp4::Measured {
+                frames,
+                total_ms,
+                render_ms,
+                encode_ms,
+            } => writeln!(
+                out,
+                "MP4 encoding: {} in {total_ms:.3} ms (render {render_ms:.3} ms, encode {encode_ms:.3} ms)",
+                count(frames, "frame")
+            )?,
+            BenchmarkMp4::Skipped { reason } => writeln!(out, "MP4 encoding: skipped: {reason}")?,
+        }
+        let edit = &self.incremental_edit;
+        writeln!(
+            out,
+            "incremental edit: {} (apply {:.3} ms, evaluate {:.3} ms, render {:.3} ms)",
+            edit.timings, edit.apply_ms, edit.evaluate_ms, edit.render_ms
+        )?;
+        match self.peak_rss_bytes {
+            Some(bytes) => writeln!(
+                out,
+                "peak memory: {:.1} MiB ({bytes} bytes resident)",
+                mebibytes(bytes)
+            )?,
+            None => writeln!(out, "peak memory: not available on this platform")?,
+        }
+        match &self.gpu {
+            BenchmarkGpu::NotRequested => writeln!(out, "GPU: not requested"),
+            BenchmarkGpu::Skipped { reason } => writeln!(out, "GPU: skipped: {reason}"),
+            BenchmarkGpu::Measured {
+                backend,
+                width,
+                height,
+                frames,
+                mean_ms,
+                frames_per_second,
+            } => writeln!(
+                out,
+                "GPU: {backend}, {width}x{height}, {}, mean {mean_ms:.3} ms, {frames_per_second:.1} frames per second",
+                count(frames, "frame")
+            ),
+        }
+    }
+}
+
+/// `bytes` in mebibytes.
+fn mebibytes(bytes: u64) -> f64 {
+    bytes as f64 / (1024.0 * 1024.0)
+}
+
+/// Measures the built-in flagship workload phase by phase with
+/// [`run_benchmark`]: `frames` sample frames at `size` (the composition's
+/// canvas by default) on the CPU, [`DEFAULT_EDIT_SAMPLES`] edits of
+/// `intro_title_1` shown at 1.5 s, where it is visible, and with `gpu` a
+/// small GPU sample.
+///
+/// A size outside the renderer limits is [`ErrorCode::LimitCanvasSize`]
+/// before anything runs, so it never reaches the GPU.
+pub fn benchmark(
+    gpu: bool,
+    frames: u32,
+    size: Option<(u32, u32)>,
+) -> Result<Benchmark, Vec<Diagnostic>> {
+    let edit_time = Rational::new(3, 2).map(Timestamp::new).map_err(|err| {
+        vec![Diagnostic::new(
+            ErrorCode::TimeOverflow,
+            "",
+            format!("the edit time does not fit: {err}"),
+        )]
+    })?;
+    let options = BenchmarkOptions {
+        frames,
+        size,
+        edit_samples: DEFAULT_EDIT_SAMPLES,
+        edit_time,
+        gpu,
+    };
+    run_benchmark(BENCHMARK_PROJECT, BENCHMARK_EDITS, &options).map(Benchmark::new)
 }
 
 /// The output of `doctor`.

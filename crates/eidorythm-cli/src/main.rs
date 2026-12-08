@@ -2,7 +2,7 @@
 //! `.eido` projects.
 //!
 //! The commands are `init`, `validate`, `inspect`, `tree`, `patch`, `diff`,
-//! `frame`, `render`, `doctor` and `schema`.
+//! `frame`, `render`, `benchmark`, `doctor` and `schema`.
 //!
 //! Every command that reads a project loads and validates it first, so a
 //! command either succeeds on a valid project or reports why the project is
@@ -31,7 +31,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use eidorythm_sdk::{BackendChoice, ExportOptions, ExportRange};
+use eidorythm_sdk::{
+    BackendChoice, DEFAULT_BENCHMARK_FRAMES, ExportOptions, ExportRange, MAX_BENCHMARK_FRAMES,
+};
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 
 use crate::report::FailureForm;
@@ -210,6 +212,40 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Measures how long each phase of working with the flagship project
+    /// takes, and prints the figures.
+    ///
+    /// The workload is built into the binary: `examples/flagship.eido` and
+    /// the edit batch `examples/flagship-edit.json`. Each phase is timed on
+    /// its own: initialization (loading and validating the project, creating
+    /// the backend, loading assets), the time to the first frame, scene
+    /// evaluation, CPU rendering, PNG encoding in memory, MP4 encoding with
+    /// the `ffmpeg` program on PATH (skipped without it), and applying the
+    /// edit then re-evaluating and re-rendering. The peak resident memory of
+    /// the process is reported too. No GPU is opened unless `--backend gpu`
+    /// asks for a small GPU sample.
+    Benchmark {
+        /// `cpu` measures on the CPU; `gpu` measures on the CPU and adds a
+        /// small fixed GPU sample, which is skipped with the reason when no
+        /// GPU is usable.
+        #[arg(long, value_enum, default_value_t = BenchmarkBackendArg::Cpu)]
+        backend: BenchmarkBackendArg,
+        /// The number of sample frames, spread evenly over the composition.
+        #[arg(long, default_value_t = DEFAULT_BENCHMARK_FRAMES, value_parser = parse_benchmark_frames)]
+        frames: u32,
+        /// The width of every frame in pixels; defaults to the composition's
+        /// 1920. Requires `--height`. MP4 encoding needs an even width.
+        #[arg(long, requires = "height")]
+        width: Option<u32>,
+        /// The height of every frame in pixels; defaults to the
+        /// composition's 1080. Requires `--width`. MP4 encoding needs an even
+        /// height.
+        #[arg(long, requires = "width")]
+        height: Option<u32>,
+        /// Prints the measurements as one JSON document on stdout.
+        #[arg(long)]
+        json: bool,
+    },
     /// Reports what this machine and build can render with: the GPU adapter,
     /// the selected and CPU backends, FFmpeg and the canvas limits.
     Doctor {
@@ -243,6 +279,27 @@ impl From<BackendArg> for BackendChoice {
             BackendArg::Gpu => Self::Gpu,
             BackendArg::Cpu => Self::Cpu,
         }
+    }
+}
+
+/// The `--backend` values of `benchmark`.
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum BenchmarkBackendArg {
+    /// Every measurement on the CPU.
+    Cpu,
+    /// The CPU measurements and a small GPU sample.
+    Gpu,
+}
+
+/// Parses `benchmark --frames`: a whole number from 1 to
+/// [`MAX_BENCHMARK_FRAMES`].
+fn parse_benchmark_frames(value: &str) -> Result<u32, String> {
+    let invalid = || format!("{value:?} is not a frame count from 1 to {MAX_BENCHMARK_FRAMES}");
+    let frames: u32 = value.parse().map_err(|_| invalid())?;
+    if (1..=MAX_BENCHMARK_FRAMES).contains(&frames) {
+        Ok(frames)
+    } else {
+        Err(invalid())
     }
 }
 
@@ -362,6 +419,21 @@ fn main() -> ExitCode {
                 FailureForm::Errors,
             )
         }
+        Command::Benchmark {
+            backend,
+            frames,
+            width,
+            height,
+            json,
+        } => report::report(
+            &commands::benchmark(
+                matches!(backend, BenchmarkBackendArg::Gpu),
+                frames,
+                width.zip(height),
+            ),
+            json,
+            FailureForm::Errors,
+        ),
         Command::Doctor { json } => report::report(
             &Ok::<_, Vec<_>>(commands::doctor()),
             json,
