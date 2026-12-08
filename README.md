@@ -6,7 +6,7 @@ Eidorythm is at milestone M4: on top of the M1 foundations of a Rust media rende
 
 - `crates/eidorythm-time`: exact rational time with normalized integer timestamps, durations, half-open ranges, frame rates, frame and time conversion, decimal parsing without floats, and time remapping, all with checked arithmetic.
 - `crates/eidorythm-render`: a backend-independent draw list, a `Renderer` trait, a CPU backend on `vello_cpu`, and an offscreen GPU backend on Vello and wgpu behind the `gpu` cargo feature (on by default).
-- Text is shaped by Parley from the bundled Inter font in `fixtures/fonts`.
+- Text is shaped by Parley from the bundled Inter Regular and Inter SemiBold fonts in `fixtures/fonts`, with optional letter spacing.
 - A `probe` example renders one fixed scene on both backends and compares them.
 - `crates/eidorythm-scene`: the `.eido` Media IR, a versioned JSON project format with assets, compositions and eight node kinds, strict loading, semantic validation with structured errors and resource limits, canonical lossless saving, and a JSON Schema generated from the data model.
 - `crates/eidorythm-eval`: pure evaluation of a composition at an exact time, with linear, step and cubic Bezier easing, time offsets, repetition, half-open visibility intervals and nested compositions, resolving world transforms, accumulated opacity, draw order and visibility into one flat scene.
@@ -14,7 +14,7 @@ Eidorythm is at milestone M4: on top of the M1 foundations of a Rust media rende
 - Asset loading in `eidorythm-render`: the PNG images and fonts an evaluated scene draws are read relative to the project file, with a size limit per file.
 - Golden-image tests, one per primitive, render small projects from `fixtures/golden` and compare them with committed PNGs.
 - `crates/eidorythm-cli`: the `eidorythm` command-line tool over `eidorythm-scene`, `eidorythm-eval` and `eidorythm-render`.
-- `examples/flagship.eido`: a 10 second, 1920 by 1080 motion graphics piece made of original vector shapes and text in the bundled font (see [Flagship](#flagship)).
+- `examples/flagship.eido`: a 10 second, 1920 by 1080 motion graphics piece made of original vector shapes and text in the bundled fonts (see [Flagship](#flagship)).
 - Valid and deliberately broken example projects in `fixtures/projects`.
 
 Neither backend opens a window.
@@ -89,22 +89,28 @@ The format, its error codes and limits are described in `docs/MEDIA_IR.md`, and 
 
 `examples/flagship.eido` is one composition, `flagship`, of 1920 by 1080 pixels at 30 frames per second, lasting exactly 10 seconds.
 It has 300 frames, so the last frame starts at 299/30 seconds (about 9.967 s), and `--time 10` is already past the end.
-It uses no asset files: every shape is an original vector shape and all text uses the bundled Inter font (`font: null`).
+It uses no asset files: every shape is an original vector shape and all text uses the bundled Inter fonts (`font: null`).
+Body text, labels and the tagline are set in Inter Regular (`font_weight: regular`).
+The two headline lines, the chart title and the wordmark are set in Inter SemiBold (`font_weight: semibold`) with slightly tightened `letter_spacing`, and the eyebrow line is tracked out with positive `letter_spacing`.
 
 | Segment | Start | End | What plays |
 | --- | --- | --- | --- |
 | Intro | 0 s | 3 s | An orbit of a ring, a rotating rounded square, a dot and a triangle is on screen from the first frame; the eyebrow line, the two title lines and the subtitle slide and fade in from 0.1 s to 1.8 s, and the whole intro fades out from 2.6 s. |
-| Chart | 3 s | 7 s | A bar chart of five weeks: the title, grid, axis and labels appear from 3 s, the five bars grow from their base one after another from 3.5 s to 5.5 s, each value appears as its bar finishes, the last bar turns from blue to coral from 5.5 s to 5.9 s, and the chart fades out from 6.6 s. |
-| End card | 7 s | 10 s | The Eidorythm mark spins and scales in, the word Eidorythm slides in beside it and the tagline fades in by 8.5 s, then the card holds until the last frame. |
+| Chart | 3 s | 7 s | A bar chart of five weeks: the title, grid, axis and labels, with a 0 label at the baseline, appear from 3 s; the five bars, each with rounded top corners and a square bottom on the axis, rise from the baseline one after another from 3.5 s to 5.5 s, each value appears as its bar finishes, the last bar turns from blue to coral from 5.5 s to 5.9 s, and the chart fades out from 6.6 s. |
+| End card | 7 s | 10 s | The mark, an abstract symbol of a diamond inside a thin orbit ring on a rounded tile, spins and scales in, the word Eidorythm slides in beside it and the tagline `Form. Time. Computation.` fades in by 8.5 s; a small dot keeps circling the orbit at a steady speed until the last frame, so the card never freezes while the wordmark and tagline stay still. |
 
 A thin progress line along the bottom edge grows across the whole 10 seconds.
 The intro, the chart and the end card are groups shown through the `visibility` intervals `[0, 3)`, `[3, 7)` and `[7, 10)`.
 The chart and the end card have a `time_offset` of 3 and 7 seconds, so their keyframes are written in their own local time.
+Each bar is a group clipped to the bar's final box, whose bottom edge lies on the axis at y 900, holding a `rounded_rect` that is taller than the box by its corner radius and slides up from below the baseline.
+Its top corners therefore stay circular at every frame, and the clip cuts its bottom square on the axis.
 
 The background is the first node, `background`, a 1920 by 1080 `rect` whose `fill` is the single background color of the piece (`/compositions/0/nodes/0/content/fill/static`, `r` 0.043, `g` 0.059, `b` 0.118).
 Changing that one value changes the background of every frame.
 
-The file is stored in canonical form: loading it and saving it with `to_canonical_string` gives the same bytes, which `cargo test -p eidorythm-render --test flagship` checks along with frames that are not blank, differ over time and show the bars growing.
+The file is stored in canonical form: loading it and saving it with `to_canonical_string` gives the same bytes, which `cargo test -p eidorythm-render --test flagship` checks.
+The same test checks that the frames are not blank, differ over time and show the bars growing, that the display text is semibold with negative letter spacing and the eyebrow has positive letter spacing, that every bar is clipped on the baseline around a rounded fill, that the 0 label matches the 10 label, and that the tagline is `Form. Time. Computation.`.
+It also checks that something in the end card changes on every frame from 7.5 s to the last frame, and that this motion stays subtle: fewer than 5 percent of the pixels change from 8 s to the last frame, and the wordmark and tagline stay fully opaque within 8 pixels of their place from 8.5 s on.
 
 ## Golden tests
 
@@ -138,4 +144,4 @@ It exits 1 when rendering or writing fails or the images differ by more than the
 ## License
 
 MIT, see `LICENSE`.
-The bundled Inter font is under the SIL Open Font License 1.1, see `fixtures/fonts/Inter-LICENSE.txt`.
+The bundled Inter fonts are under the SIL Open Font License 1.1, see `fixtures/fonts/Inter-LICENSE.txt`.

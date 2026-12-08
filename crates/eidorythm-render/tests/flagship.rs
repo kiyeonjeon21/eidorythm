@@ -1,15 +1,24 @@
 //! The flagship project `examples/flagship.eido`: it is stored in canonical
 //! form, and its frames, rendered through evaluate, asset loading, lowering
 //! and the CPU backend, are not blank and change over the timeline the README
-//! documents. No GPU is used.
+//! documents. The design is checked on the loaded project too: the display
+//! text is set in the bundled semibold Inter with tightened spacing and the
+//! eyebrow is tracked out, the chart bars are clipped groups whose rounded
+//! fill rises from the baseline, the axis has a `0` label, the end card shows
+//! the tagline and keeps a subtle motion going until the last frame. No GPU
+//! is used.
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use eidorythm_eval::{EvaluatedScene, evaluate};
-use eidorythm_render::{CpuRenderer, Renderer, RgbaImage, load_assets, lower};
-use eidorythm_scene::{Project, load_and_validate, to_canonical_string};
+use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, evaluate};
+use eidorythm_render::text::TextShaper;
+use eidorythm_render::{Color as DrawColor, CpuRenderer, Renderer, RgbaImage, load_assets, lower};
+use eidorythm_scene::{
+    Animatable, FontWeight, Node, NodeContent, Project, Text, load_and_validate,
+    to_canonical_string,
+};
 use eidorythm_time::{Duration, Timestamp};
 
 /// The id of the flagship's only composition.
@@ -27,8 +36,23 @@ const BARS: [&str; 5] = [
     "chart_bar_5",
 ];
 
+/// The canvas y of the chart's baseline, where every bar stands.
+const BASELINE: f64 = 900.0;
+
+/// The display text set in the heavier weight with tightened spacing.
+const DISPLAY_TEXT: [&str; 4] = ["intro_title_1", "intro_title_2", "chart_title", "end_word"];
+
+/// The first frame of the end card checked for motion (7.5 s) and the last
+/// frame of the piece (299/30 s).
+const END_CARD_FRAMES: (i64, i64) = (225, 299);
+
 /// The size the frames are compared at, a quarter of the canvas.
 const SMALL: (u32, u32) = (480, 270);
+
+/// The rows at the bottom of a [`SMALL`] frame that hold the progress line
+/// (4 px at y 1076 on the full canvas, the last row at this size, plus one
+/// row of margin for antialiasing).
+const PROGRESS_ROWS: u32 = 2;
 
 fn path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/flagship.eido")
@@ -49,7 +73,11 @@ fn time(seconds: &str) -> Timestamp {
 }
 
 fn scene(project: &Project, seconds: &str) -> EvaluatedScene {
-    evaluate(project, COMPOSITION, time(seconds)).unwrap()
+    scene_at(project, time(seconds))
+}
+
+fn scene_at(project: &Project, time: Timestamp) -> EvaluatedScene {
+    evaluate(project, COMPOSITION, time).unwrap()
 }
 
 /// Renders the flagship at `seconds` on the CPU backend at `width` x
@@ -62,6 +90,12 @@ fn render(project: &Project, seconds: &str, (width, height): (u32, u32)) -> Rgba
     CpuRenderer::new().render(&list, width, height).unwrap()
 }
 
+/// The pixels of a [`SMALL`] render above the progress line.
+fn above_progress(image: &RgbaImage) -> &[u8] {
+    let rows = (image.height - PROGRESS_ROWS) as usize;
+    &image.pixels[..rows * image.width as usize * 4]
+}
+
 fn distinct_colors(image: &RgbaImage) -> usize {
     image
         .pixels
@@ -71,19 +105,92 @@ fn distinct_colors(image: &RgbaImage) -> usize {
         .len()
 }
 
-/// The vertical scale of each bar at `seconds`, 0 for a bar that is hidden.
+/// The node `id` of the project tree, searched depth first.
+fn find<'a>(nodes: &'a [Node], id: &str) -> Option<&'a Node> {
+    nodes.iter().find_map(|node| {
+        if node.id == id {
+            return Some(node);
+        }
+        match &node.content {
+            NodeContent::Group(group) => find(&group.children, id),
+            _ => None,
+        }
+    })
+}
+
+/// The flagship node `id`.
+fn node<'a>(project: &'a Project, id: &str) -> &'a Node {
+    find(&project.compositions[0].nodes, id).unwrap_or_else(|| panic!("no node {id}"))
+}
+
+/// The text content of the flagship node `id`.
+fn text<'a>(project: &'a Project, id: &str) -> &'a Text {
+    match &node(project, id).content {
+        NodeContent::Text(text) => text,
+        other => panic!("{id} is not a text node: {other:?}"),
+    }
+}
+
+/// The value of an animatable that must not change over time.
+fn static_value<T: Copy + std::fmt::Debug>(id: &str, value: &Animatable<T>) -> T {
+    match value {
+        Animatable::Static(value) => *value,
+        Animatable::Keyframes(_) => panic!("{id}: expected a static value, got {value:?}"),
+    }
+}
+
+/// The ids of `node` and every node below it.
+fn subtree_ids(node: &Node, ids: &mut Vec<String>) {
+    ids.push(node.id.clone());
+    if let NodeContent::Group(group) = &node.content {
+        for child in &group.children {
+            subtree_ids(child, ids);
+        }
+    }
+}
+
+/// The evaluated node `id`.
+fn evaluated<'a>(scene: &'a EvaluatedScene, id: &str) -> &'a EvaluatedNode {
+    scene
+        .nodes
+        .iter()
+        .find(|node| node.id == id)
+        .unwrap_or_else(|| panic!("no evaluated node {id}"))
+}
+
+/// Maps the local point `(x, y)` of `node` to the canvas.
+fn to_canvas(node: &EvaluatedNode, x: f64, y: f64) -> (f64, f64) {
+    let [a, b, c, d, e, f] = node.transform;
+    (a * x + c * y + e, b * x + d * y + f)
+}
+
+/// The fraction of each bar that shows above the baseline at `seconds`, 0
+/// for a bar that is hidden: its fill starts one bar height below the top of
+/// the bar's clip and rises to the top.
 fn bar_heights(project: &Project, seconds: &str) -> Vec<f64> {
     let scene = scene(project, seconds);
     BARS.iter()
         .map(|id| {
-            let node = scene
-                .nodes
-                .iter()
-                .find(|node| node.id == *id)
-                .unwrap_or_else(|| panic!("no node {id}"));
-            if node.visible { node.scale.y } else { 0.0 }
+            let bar = evaluated(&scene, id);
+            let fill = evaluated(&scene, &format!("{id}_fill"));
+            let height = bar
+                .clip
+                .unwrap_or_else(|| panic!("{id} has no clip"))
+                .size
+                .height;
+            if fill.visible {
+                1.0 - fill.position.y / height
+            } else {
+                0.0
+            }
         })
         .collect()
+}
+
+/// What can change between two evaluations of a node, apart from its local
+/// time.
+fn appearance(node: &EvaluatedNode) -> (bool, f64, [f64; 6], &EvaluatedContent) {
+    (node.visible, node.opacity, node.transform, &node.content)
 }
 
 #[test]
@@ -168,4 +275,207 @@ fn flagship_renders_at_full_size() {
     assert_eq!((frame.width, frame.height), (1920, 1080));
     assert_eq!(frame.pixels.len(), 1920 * 1080 * 4);
     assert!(distinct_colors(&frame) > 1, "the full-size frame is blank");
+}
+
+#[test]
+fn flagship_display_text_is_semibold_and_tight_and_the_eyebrow_is_tracked() {
+    let project = project();
+    for id in DISPLAY_TEXT {
+        let text = text(&project, id);
+        assert_eq!(text.font, None, "{id} uses the bundled Inter");
+        assert_eq!(
+            text.font_weight,
+            FontWeight::Semibold,
+            "{id} is not semibold"
+        );
+        let spacing = static_value(id, &text.letter_spacing);
+        assert!(
+            spacing < 0.0,
+            "{id} has letter spacing {spacing}, not tightened"
+        );
+    }
+
+    let eyebrow = text(&project, "intro_eyebrow");
+    assert_eq!(eyebrow.text, "VECTOR MOTION, FRAME EXACT");
+    assert_eq!(eyebrow.font_weight, FontWeight::Regular);
+    let spacing = static_value("intro_eyebrow", &eyebrow.letter_spacing);
+    assert!(
+        spacing > 0.0,
+        "the eyebrow has letter spacing {spacing}, not tracked out"
+    );
+}
+
+#[test]
+fn flagship_bars_are_clipped_on_the_baseline_with_rounded_fills() {
+    let project = project();
+    for seconds in ["4", "11/2"] {
+        let scene = scene(&project, seconds);
+        for id in BARS {
+            let bar = node(&project, id);
+            let NodeContent::Group(group) = &bar.content else {
+                panic!("{id} is not a group");
+            };
+            let clip = bar.clip.unwrap_or_else(|| panic!("{id} has no clip"));
+            let (_, bottom) = to_canvas(
+                evaluated(&scene, id),
+                clip.origin.x,
+                clip.origin.y + clip.size.height,
+            );
+            assert!(
+                (bottom - BASELINE).abs() < 1e-9,
+                "the clip of {id} ends at y {bottom} at {seconds} s, not on the baseline"
+            );
+            let fill = format!("{id}_fill");
+            let [child] = group.children.as_slice() else {
+                panic!("{id} does not hold exactly one child");
+            };
+            assert_eq!(child.id, fill);
+            let NodeContent::RoundedRect(shape) = &child.content else {
+                panic!("{fill} is not a rounded_rect");
+            };
+            let radius = static_value(&fill, &shape.corner_radius);
+            assert!(radius > 0.0, "{fill} has no rounded corners");
+            // Taller than the clip by the radius, so the clip cuts the bottom
+            // corners away and only the top ones show.
+            let size = static_value(&fill, &shape.size);
+            assert_eq!(size.width, clip.size.width);
+            assert_eq!(size.height, clip.size.height + radius);
+        }
+    }
+}
+
+#[test]
+fn flagship_chart_has_a_zero_label_beside_the_ten() {
+    let project = project();
+    let zero = text(&project, "chart_tick_0");
+    let ten = text(&project, "chart_tick_10");
+    assert_eq!(zero.text, "0");
+    assert_eq!(zero.font, ten.font);
+    assert_eq!(zero.font_weight, FontWeight::Regular);
+    assert_eq!(zero.font_size, ten.font_size);
+    assert_eq!(zero.letter_spacing, ten.letter_spacing);
+    assert_eq!(zero.color, ten.color);
+    assert_eq!(
+        node(&project, "chart_tick_0").opacity,
+        node(&project, "chart_tick_10").opacity
+    );
+
+    // Right-aligned with the 10, and centered on the baseline as the 10 is
+    // on its grid line, 100 px higher.
+    let scene = scene(&project, "6");
+    let size = static_value("chart_tick_10", &ten.font_size);
+    let mut shaper = TextShaper::with_bundled(FontWeight::Regular).unwrap();
+    #[expect(clippy::cast_possible_truncation, reason = "a small font size")]
+    let mut width = |text: &str| {
+        shaper
+            .shape_line(text, size as f32, 0.0, 0.0, 0.0, DrawColor::rgb(0, 0, 0))
+            .unwrap()
+            .bounds
+            .width
+    };
+    let (zero_x, zero_y) = to_canvas(evaluated(&scene, "chart_tick_0"), width("0"), 0.0);
+    let (ten_x, ten_y) = to_canvas(evaluated(&scene, "chart_tick_10"), width("10"), 0.0);
+    assert!(
+        (zero_x - ten_x).abs() < 1e-9,
+        "right edges {zero_x} and {ten_x}"
+    );
+    assert!(
+        (zero_y - ten_y - 100.0).abs() < 1e-9,
+        "tops {zero_y} and {ten_y}"
+    );
+}
+
+#[test]
+fn flagship_end_card_tagline() {
+    let project = project();
+    assert_eq!(
+        text(&project, "end_tagline").text,
+        "Form. Time. Computation."
+    );
+}
+
+#[test]
+fn flagship_end_card_moves_on_every_frame() {
+    let project = project();
+    let composition = &project.compositions[0];
+    let mut ids = Vec::new();
+    subtree_ids(node(&project, "end_card"), &mut ids);
+    assert!(!ids.iter().any(|id| id == "progress"));
+
+    let (first, last) = END_CARD_FRAMES;
+    let at = |frame: i64| {
+        scene_at(
+            &project,
+            composition.frame_rate.time_of_frame(frame).unwrap(),
+        )
+    };
+    let mut previous = at(first - 1);
+    for frame in first..=last {
+        let current = at(frame);
+        let changed = ids
+            .iter()
+            .any(|id| appearance(evaluated(&previous, id)) != appearance(evaluated(&current, id)));
+        assert!(
+            changed,
+            "nothing in the end card changes from frame {} to frame {frame}",
+            frame - 1
+        );
+        previous = current;
+    }
+
+    let times = ["15/2", "8", "9", "299/30"];
+    let frames: Vec<RgbaImage> = times
+        .iter()
+        .map(|seconds| render(&project, seconds, SMALL))
+        .collect();
+    for i in 0..frames.len() {
+        for j in i + 1..frames.len() {
+            assert_ne!(
+                above_progress(&frames[i]),
+                above_progress(&frames[j]),
+                "the end card looks the same at {} s and {} s",
+                times[i],
+                times[j]
+            );
+        }
+    }
+}
+
+#[test]
+fn flagship_end_card_motion_is_subtle() {
+    let project = project();
+    let early = render(&project, "8", SMALL);
+    let late = render(&project, "299/30", SMALL);
+    let (early, late) = (above_progress(&early), above_progress(&late));
+    let pixels = early.len() / 4;
+    let changed = early
+        .chunks_exact(4)
+        .zip(late.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        changed * 20 < pixels,
+        "{changed} of {pixels} pixels change from 8 s to the last frame"
+    );
+
+    // The wordmark and the tagline stay put and fully opaque once they are
+    // in, from 8.5 s to the last frame.
+    let composition = &project.compositions[0];
+    let settled = scene(&project, "17/2");
+    let first = composition.frame_rate.frame_index(time("17/2")).unwrap();
+    for frame in first..=END_CARD_FRAMES.1 {
+        let scene = scene_at(
+            &project,
+            composition.frame_rate.time_of_frame(frame).unwrap(),
+        );
+        for id in ["end_word", "end_tagline"] {
+            let node = evaluated(&scene, id);
+            assert!(node.visible, "{id} is hidden at frame {frame}");
+            assert_eq!(node.opacity, 1.0, "{id} is not opaque at frame {frame}");
+            let (x, y) = to_canvas(node, 0.0, 0.0);
+            let (x0, y0) = to_canvas(evaluated(&settled, id), 0.0, 0.0);
+            let moved = (x - x0).hypot(y - y0);
+            assert!(moved <= 8.0, "{id} moves {moved} px by frame {frame}");
+        }
+    }
 }
