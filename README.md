@@ -20,6 +20,13 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+`cargo test --workspace` compares the GPU backend with the CPU backend at 800 by 600 and 320 by 240.
+The comparison at the largest accepted canvas, 4096 by 4096, is opt-in because it pushes Vello close to the limit where a GPU submission hangs:
+
+```sh
+cargo test -p eidorythm-render --test gpu_compare -- --ignored
+```
+
 ## Probe
 
 ```sh

@@ -163,7 +163,9 @@ Measured with the probe on an Apple M5 (Metal, integrated GPU) on 2026-12-08:
 | 4096x4096 | 71 | 0.0222 |
 
 Repeated runs give identical numbers.
-4096x4096 is the largest canvas the size limits accept, and the `cpu_gpu_within_tolerance` test compares it too.
+4096x4096 is the largest canvas the size limits accept.
+The opt-in `cpu_gpu_within_tolerance_at_size_limit` test compares it (`cargo test -p eidorythm-render --test gpu_compare -- --ignored`).
+It is not part of the default `cargo test --workspace`, because it fills half of Vello's command buffer and a GPU hang there cannot be cancelled.
 Its maximum of 71 leaves a margin of only 1 below the threshold; the maximum tends to grow with the canvas size, so it is the measure most likely to need revisiting.
 At 800x600, 36342 of 480000 pixels differ at all, and 34057 of those by exactly 1.
 

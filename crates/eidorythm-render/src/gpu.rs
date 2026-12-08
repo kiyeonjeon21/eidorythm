@@ -23,6 +23,9 @@ use crate::renderer::{
 };
 
 /// How long a render may keep the GPU busy before it fails.
+///
+/// The timeout only reports a hung submission: the process still cannot exit,
+/// because dropping the wgpu device waits for the GPU.
 const GPU_WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Side of the square tiles Vello's coarse stage works on, in pixels
