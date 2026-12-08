@@ -1,0 +1,429 @@
+{
+  "version": 1,
+  "assets": [],
+  "compositions": [
+    {
+      "id": "main",
+      "width": 192,
+      "height": 128,
+      "frame_rate": "30",
+      "duration": "1",
+      "nodes": [
+        {
+          "id": "background",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 192.0,
+                "height": 128.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.96,
+                "g": 0.95,
+                "b": 0.92,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "reference",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 16.0,
+                "y": 16.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 40.0,
+                "y": 40.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 32.0,
+                "height": 32.0
+              }
+            },
+            "fill": null,
+            "stroke": {
+              "color": {
+                "static": {
+                  "r": 0.6,
+                  "g": 0.6,
+                  "b": 0.6,
+                  "a": 1.0
+                }
+              },
+              "width": {
+                "static": 1.0
+              }
+            }
+          }
+        },
+        {
+          "id": "translated",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 8.0,
+                "y": 8.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 24.0,
+                "height": 24.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.86,
+                "g": 0.2,
+                "b": 0.18,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "rotated",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 16.0,
+                "y": 16.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 40.0,
+                "y": 40.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "keyframes": [
+                {
+                  "time": "0",
+                  "value": 0.0,
+                  "easing": "linear"
+                },
+                {
+                  "time": "1",
+                  "value": 90.0,
+                  "easing": "linear"
+                }
+              ]
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 32.0,
+                "height": 32.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.16,
+                "g": 0.36,
+                "b": 0.82,
+                "a": 0.8
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "scaled",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 84.0,
+                "y": 12.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 2.0,
+                "y": 0.5
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "ellipse",
+            "size": {
+              "static": {
+                "width": 24.0,
+                "height": 24.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.18,
+                "g": 0.62,
+                "b": 0.36,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "anchored",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 40.0,
+                "y": 20.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 176.0,
+                "y": 56.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 30.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 40.0,
+                "height": 20.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.96,
+                "g": 0.58,
+                "b": 0.12,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "nested",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 40.0,
+                "y": 96.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": -20.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "group",
+            "children": [
+              {
+                "id": "nested_child",
+                "transform": {
+                  "anchor": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "position": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "static": {
+                      "x": 1.5,
+                      "y": 1.5
+                    }
+                  },
+                  "rotation": {
+                    "static": 0.0
+                  }
+                },
+                "opacity": {
+                  "static": 1.0
+                },
+                "clip": null,
+                "time_offset": "0",
+                "repeat": null,
+                "visibility": [],
+                "content": {
+                  "kind": "rounded_rect",
+                  "size": {
+                    "static": {
+                      "width": 32.0,
+                      "height": 16.0
+                    }
+                  },
+                  "corner_radius": {
+                    "static": 4.0
+                  },
+                  "fill": {
+                    "static": {
+                      "r": 0.52,
+                      "g": 0.28,
+                      "b": 0.72,
+                      "a": 1.0
+                    }
+                  },
+                  "stroke": null
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

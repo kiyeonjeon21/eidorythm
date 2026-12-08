@@ -7,7 +7,8 @@
 //! available and is the reference every other backend is compared against.
 //! With the `gpu` cargo feature (on by default), `GpuRenderer` renders the same
 //! list offscreen with Vello on wgpu; [`tolerance`] states how far the two may
-//! differ.
+//! differ, and how far a CPU render may differ from its committed golden
+//! image. `docs/RENDERING.md` describes the conventions below in full.
 //!
 //! Conventions, shared by every backend:
 //!
