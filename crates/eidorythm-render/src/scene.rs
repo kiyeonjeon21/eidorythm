@@ -9,7 +9,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use crate::draw::{ClipShape, Color, DrawCommand, DrawList, ImageData, ImageDataError, Rect};
+use crate::draw::{Affine, Color, DrawCommand, DrawList, ImageData, ImageDataError, Rect, Shape};
 use crate::renderer::{MAX_DIMENSION, MAX_PIXELS, is_valid_size};
 use crate::text::{TextError, TextShaper};
 
@@ -186,47 +186,42 @@ pub fn probe_scene(width: u32, height: u32) -> Result<ProbeScene, SceneError> {
     list.push(DrawCommand::Background(BACKGROUND));
 
     let rounded_rect = fit.rect(40.0, 40.0, 220.0, 150.0);
-    list.push(DrawCommand::FillRoundedRect {
-        rect: rounded_rect,
-        radius: fit.length(28.0),
-        color: ROUNDED_RECT_COLOR,
-    });
+    list.push(fill(
+        Shape::RoundedRect {
+            rect: rounded_rect,
+            radius: fit.length(28.0),
+        },
+        ROUNDED_RECT_COLOR,
+    ));
 
     let ellipse = fit.rect(300.0, 40.0, 200.0, 150.0);
-    list.push(DrawCommand::FillEllipse {
-        rect: ellipse,
-        color: ELLIPSE_COLOR,
-    });
+    list.push(fill(Shape::Ellipse(ellipse), ELLIPSE_COLOR));
 
     // A circle that extends past the top, right and bottom edges of the clip,
     // so the clip visibly cuts it on three sides.
     let clip = fit.rect(540.0, 40.0, 220.0, 150.0);
     let clipped_shape = fit.rect(600.0, 0.0, 260.0, 260.0);
-    list.push(DrawCommand::PushClip(ClipShape::RoundedRect {
-        rect: clip,
-        radius: fit.length(20.0),
-    }));
-    list.push(DrawCommand::FillEllipse {
-        rect: clipped_shape,
-        color: CLIPPED_COLOR,
+    list.push(DrawCommand::PushClip {
+        shape: Shape::RoundedRect {
+            rect: clip,
+            radius: fit.length(20.0),
+        },
+        transform: Affine::IDENTITY,
     });
+    list.push(fill(Shape::Ellipse(clipped_shape), CLIPPED_COLOR));
     list.push(DrawCommand::PopClip);
 
     let overlap_a = fit.rect(60.0, 240.0, 220.0, 160.0);
     let overlap_b = fit.rect(180.0, 300.0, 220.0, 160.0);
-    list.push(DrawCommand::FillRect {
-        rect: overlap_a,
-        color: OVERLAP_A_COLOR,
-    });
-    list.push(DrawCommand::FillEllipse {
-        rect: overlap_b,
-        color: OVERLAP_B_COLOR,
-    });
+    list.push(fill(Shape::Rect(overlap_a), OVERLAP_A_COLOR));
+    list.push(fill(Shape::Ellipse(overlap_b), OVERLAP_B_COLOR));
 
     let image_rect = fit.rect(460.0, 240.0, 280.0, 180.0);
     list.push(DrawCommand::Image {
         image: generated_image()?,
         dst: image_rect,
+        transform: Affine::IDENTITY,
+        opacity: 1.0,
     });
 
     let (text_x, text_y) = fit.point(40.0, 480.0);
@@ -256,6 +251,16 @@ pub fn probe_scene(width: u32, height: u32) -> Result<ProbeScene, SceneError> {
         image: image_rect,
     };
     Ok(ProbeScene { list, regions })
+}
+
+/// An untransformed, fully opaque fill.
+fn fill(shape: Shape, color: Color) -> DrawCommand {
+    DrawCommand::Fill {
+        shape,
+        transform: Affine::IDENTITY,
+        color,
+        opacity: 1.0,
+    }
 }
 
 /// Builds the probe draw list for a `width` x `height` canvas.
@@ -314,14 +319,29 @@ mod tests {
         assert!(matches!(commands[0], DrawCommand::Background(c) if c.a == 255));
         let count = |f: fn(&DrawCommand) -> bool| commands.iter().filter(|c| f(c)).count();
         assert_eq!(
-            count(|c| matches!(c, DrawCommand::FillRoundedRect { .. })),
+            count(|c| matches!(
+                c,
+                DrawCommand::Fill {
+                    shape: Shape::RoundedRect { .. },
+                    ..
+                }
+            )),
             1
         );
-        assert_eq!(count(|c| matches!(c, DrawCommand::FillEllipse { .. })), 3);
-        assert_eq!(count(|c| matches!(c, DrawCommand::PushClip(_))), 1);
+        assert_eq!(
+            count(|c| matches!(
+                c,
+                DrawCommand::Fill {
+                    shape: Shape::Ellipse(_),
+                    ..
+                }
+            )),
+            3
+        );
+        assert_eq!(count(|c| matches!(c, DrawCommand::PushClip { .. })), 1);
         assert_eq!(count(|c| matches!(c, DrawCommand::PopClip)), 1);
         assert_eq!(count(|c| matches!(c, DrawCommand::Image { .. })), 1);
-        assert!(count(|c| matches!(c, DrawCommand::GlyphRun(_))) >= 1);
+        assert!(count(|c| matches!(c, DrawCommand::GlyphRun { .. })) >= 1);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::draw::{ClipShape, DrawCommand, DrawList};
+use crate::draw::{DrawCommand, DrawList};
 
 /// The largest width or height, in pixels, any renderer accepts.
 ///
@@ -86,8 +86,9 @@ pub enum RenderError {
         /// Requested height.
         height: u32,
     },
-    /// The draw list is malformed, for example a `PopClip` without a matching
-    /// `PushClip`, or a clip left open at the end.
+    /// The draw list is malformed: a `PopClip` without a matching `PushClip`,
+    /// a clip left open at the end, a number that is not finite, an opacity
+    /// outside 0 to 1, or a negative stroke width.
     InvalidDrawList(String),
     /// The backend failed while rendering.
     Backend(String),
@@ -123,7 +124,8 @@ pub trait Renderer {
     /// # Errors
     ///
     /// Returns [`RenderError::InvalidSize`] for a zero or oversized canvas,
-    /// [`RenderError::InvalidDrawList`] for unbalanced clips, and
+    /// [`RenderError::InvalidDrawList`] for a malformed list (see its
+    /// documentation), and
     /// [`RenderError::Backend`] when the backend itself fails.
     fn render(
         &mut self,
@@ -133,8 +135,9 @@ pub trait Renderer {
     ) -> Result<RgbaImage, RenderError>;
 }
 
-/// Checks the preconditions every backend shares: the canvas size and that
-/// clips are balanced.
+/// Checks the preconditions every backend shares: the canvas size, that every
+/// number is finite, that opacities are within 0 to 1 and stroke widths not
+/// negative, and that clips are balanced.
 pub(crate) fn validate(list: &DrawList, width: u32, height: u32) -> Result<(), RenderError> {
     if !is_valid_size(width, height) {
         return Err(RenderError::InvalidSize { width, height });
@@ -143,11 +146,25 @@ pub(crate) fn validate(list: &DrawList, width: u32, height: u32) -> Result<(), R
     for (index, command) in list.commands().iter().enumerate() {
         if !is_finite(command) {
             return Err(RenderError::InvalidDrawList(format!(
-                "command {index} has a non-finite coordinate or size"
+                "command {index} has a non-finite number"
+            )));
+        }
+        if let Some(opacity) = opacity(command)
+            && !(0.0..=1.0).contains(&opacity)
+        {
+            return Err(RenderError::InvalidDrawList(format!(
+                "command {index} has opacity {opacity}, outside 0 to 1"
+            )));
+        }
+        if let DrawCommand::Stroke { width, .. } = command
+            && *width < 0.0
+        {
+            return Err(RenderError::InvalidDrawList(format!(
+                "command {index} has a negative stroke width {width}"
             )));
         }
         match command {
-            DrawCommand::PushClip(_) => depth += 1,
+            DrawCommand::PushClip { .. } => depth += 1,
             DrawCommand::PopClip => {
                 depth = depth.checked_sub(1).ok_or_else(|| {
                     RenderError::InvalidDrawList(format!(
@@ -170,28 +187,57 @@ pub(crate) fn validate(list: &DrawList, width: u32, height: u32) -> Result<(), R
 fn is_finite(command: &DrawCommand) -> bool {
     match command {
         DrawCommand::Background(_) | DrawCommand::PopClip => true,
-        DrawCommand::FillRect { rect, .. }
-        | DrawCommand::FillEllipse { rect, .. }
-        | DrawCommand::PushClip(ClipShape::Rect(rect) | ClipShape::Ellipse(rect))
-        | DrawCommand::Image { dst: rect, .. } => rect.is_finite(),
-        DrawCommand::FillRoundedRect { rect, radius, .. }
-        | DrawCommand::PushClip(ClipShape::RoundedRect { rect, radius }) => {
-            rect.is_finite() && radius.is_finite()
-        }
-        DrawCommand::GlyphRun(run) => {
+        DrawCommand::Fill {
+            shape,
+            transform,
+            opacity,
+            ..
+        } => shape.is_finite() && transform.is_finite() && opacity.is_finite(),
+        DrawCommand::Stroke {
+            shape,
+            width,
+            transform,
+            opacity,
+            ..
+        } => shape.is_finite() && width.is_finite() && transform.is_finite() && opacity.is_finite(),
+        DrawCommand::PushClip { shape, transform } => shape.is_finite() && transform.is_finite(),
+        DrawCommand::GlyphRun {
+            run,
+            transform,
+            opacity,
+        } => {
             run.font_size.is_finite()
                 && run
                     .glyphs
                     .iter()
                     .all(|g| g.x.is_finite() && g.y.is_finite())
+                && transform.is_finite()
+                && opacity.is_finite()
         }
+        DrawCommand::Image {
+            dst,
+            transform,
+            opacity,
+            ..
+        } => dst.is_finite() && transform.is_finite() && opacity.is_finite(),
+    }
+}
+
+/// The opacity of a drawn item, or `None` for a command without one.
+fn opacity(command: &DrawCommand) -> Option<f32> {
+    match command {
+        DrawCommand::Fill { opacity, .. }
+        | DrawCommand::Stroke { opacity, .. }
+        | DrawCommand::GlyphRun { opacity, .. }
+        | DrawCommand::Image { opacity, .. } => Some(*opacity),
+        DrawCommand::Background(_) | DrawCommand::PushClip { .. } | DrawCommand::PopClip => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Rect;
+    use crate::{Affine, Color, PathElement, Rect, Shape};
 
     #[test]
     fn validate_rejects_bad_sizes_and_unbalanced_clips() {
@@ -223,15 +269,74 @@ mod tests {
             Err(RenderError::InvalidDrawList(_))
         ));
 
-        let open: DrawList = [DrawCommand::PushClip(ClipShape::Rect(Rect::new(
-            0.0, 0.0, 1.0, 1.0,
-        )))]
+        let open: DrawList = [DrawCommand::PushClip {
+            shape: Shape::Rect(Rect::new(0.0, 0.0, 1.0, 1.0)),
+            transform: Affine::IDENTITY,
+        }]
         .into_iter()
         .collect();
         assert!(matches!(
             validate(&open, 4, 4),
             Err(RenderError::InvalidDrawList(_))
         ));
+    }
+
+    fn fill(shape: Shape, transform: Affine, opacity: f32) -> DrawCommand {
+        DrawCommand::Fill {
+            shape,
+            transform,
+            color: Color::rgb(1, 2, 3),
+            opacity,
+        }
+    }
+
+    fn rejected(command: DrawCommand) -> bool {
+        let list: DrawList = [command].into_iter().collect();
+        matches!(validate(&list, 4, 4), Err(RenderError::InvalidDrawList(_)))
+    }
+
+    #[test]
+    fn validate_rejects_non_finite_numbers_and_out_of_range_values() {
+        let unit = Shape::Rect(Rect::new(0.0, 0.0, 1.0, 1.0));
+        assert!(!rejected(fill(unit.clone(), Affine::IDENTITY, 0.0)));
+        assert!(!rejected(fill(unit.clone(), Affine::IDENTITY, 1.0)));
+        assert!(rejected(fill(unit.clone(), Affine::IDENTITY, 1.5)));
+        assert!(rejected(fill(unit.clone(), Affine::IDENTITY, -0.1)));
+        assert!(rejected(fill(unit.clone(), Affine::IDENTITY, f32::NAN)));
+        assert!(rejected(fill(
+            unit.clone(),
+            Affine::new([1.0, 0.0, 0.0, f64::INFINITY, 0.0, 0.0]),
+            1.0
+        )));
+        assert!(rejected(fill(
+            Shape::Path(vec![
+                PathElement::MoveTo((0.0, 0.0)),
+                PathElement::CubicTo {
+                    control1: (1.0, 1.0),
+                    control2: (f64::NAN, 1.0),
+                    to: (2.0, 2.0),
+                },
+            ]),
+            Affine::IDENTITY,
+            1.0
+        )));
+        let stroke = |width: f64| DrawCommand::Stroke {
+            shape: unit.clone(),
+            width,
+            transform: Affine::IDENTITY,
+            color: Color::rgb(1, 2, 3),
+            opacity: 1.0,
+        };
+        assert!(!rejected(stroke(0.0)));
+        assert!(rejected(stroke(-1.0)));
+        assert!(rejected(stroke(f64::NAN)));
+        assert!(rejected(DrawCommand::PushClip {
+            shape: Shape::RoundedRect {
+                rect: Rect::new(0.0, 0.0, 1.0, 1.0),
+                radius: f64::NAN,
+            },
+            transform: Affine::IDENTITY,
+        }));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use std::fmt;
 use parley::fontique::{Collection, CollectionOptions};
 use parley::{FontContext, FontFamily, LayoutContext, PositionedLayoutItem, StyleProperty};
 
-use crate::draw::{Color, DrawCommand, Font, Glyph, GlyphRun, Rect};
+use crate::draw::{Affine, Color, DrawCommand, Font, Glyph, GlyphRun, Rect};
 
 /// The bytes of Inter Regular (Inter 4.1, SIL Open Font License 1.1), bundled
 /// from `fixtures/fonts/Inter-Regular.ttf`.
@@ -57,9 +57,14 @@ pub struct ShapedLine {
 }
 
 impl ShapedLine {
-    /// The draw commands that fill this line's glyphs.
+    /// The draw commands that fill this line's glyphs, untransformed and fully
+    /// opaque.
     pub fn commands(&self) -> impl Iterator<Item = DrawCommand> + '_ {
-        self.runs.iter().cloned().map(DrawCommand::GlyphRun)
+        self.runs.iter().cloned().map(|run| DrawCommand::GlyphRun {
+            run,
+            transform: Affine::IDENTITY,
+            opacity: 1.0,
+        })
     }
 }
 

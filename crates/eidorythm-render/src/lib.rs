@@ -14,6 +14,10 @@
 //! - Input colors and output pixels are 8-bit sRGB with straight alpha;
 //!   compositing happens on premultiplied values.
 //! - Source-over is the only blend mode.
+//! - Every drawn item has an [`Affine`] transform to the canvas and an opacity
+//!   from 0 to 1 that multiplies its alpha; shapes ([`Shape`]) are filled with
+//!   the non-zero rule and stroked centered on their outline (see
+//!   [`DrawCommand`]).
 //! - Text is shaped once by Parley from the bundled Inter font ([`text`]) and
 //!   reaches every backend as identical, absolutely positioned glyph runs,
 //!   drawn without hinting.
@@ -43,7 +47,8 @@ pub mod tolerance;
 pub use cpu::CpuRenderer;
 pub use diff::{DiffError, DiffStats, image_diff};
 pub use draw::{
-    ClipShape, Color, DrawCommand, DrawList, Font, Glyph, GlyphRun, ImageData, ImageDataError, Rect,
+    Affine, Color, DrawCommand, DrawList, Font, Glyph, GlyphRun, ImageData, ImageDataError,
+    PathElement, Rect, Shape,
 };
 #[cfg(feature = "gpu")]
 pub use gpu::{GpuAdapterInfo, GpuRenderer};

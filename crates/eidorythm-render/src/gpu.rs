@@ -10,13 +10,12 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
-use kurbo::Affine;
 use peniko::{Blob, Fill, ImageAlphaType, ImageBrush, ImageFormat};
 use vello::{AaConfig, AaSupport, RenderParams, RendererOptions, Scene};
 
 use crate::draw::{
-    ClipShape, DrawCommand, DrawList, GlyphRun, ImageData, Rect, ellipse_path,
-    image_paint_transform, image_sampler, rounded_rect_path,
+    Affine, DrawCommand, DrawList, GlyphRun, ImageData, Rect, Shape, image_paint_transform,
+    image_sampler,
 };
 use crate::renderer::{
     BackendInfo, BackendKind, MAX_DIMENSION, MAX_PIXELS, RenderError, Renderer, RgbaImage, validate,
@@ -340,64 +339,112 @@ impl Renderer for GpuRenderer {
 }
 
 /// Translates a validated draw list into a Vello scene, through the same
-/// geometry and paint conversions the CPU backend uses.
+/// geometry, paint and skipping rules the CPU backend uses.
 fn build_scene(list: &DrawList, width: u32, height: u32) -> Result<Scene, RenderError> {
     let mut scene = Scene::new();
     let canvas = Rect::new(0.0, 0.0, f64::from(width), f64::from(height));
     for command in list.commands() {
         match command {
             DrawCommand::Background(color) => {
-                fill(&mut scene, color.to_peniko(), &canvas.to_kurbo());
+                scene.fill(
+                    Fill::NonZero,
+                    kurbo::Affine::IDENTITY,
+                    color.to_peniko(),
+                    None,
+                    &canvas.to_kurbo(),
+                );
             }
-            DrawCommand::FillRect { rect, color } => {
-                if !rect.is_empty() {
-                    fill(&mut scene, color.to_peniko(), &rect.to_kurbo());
+            DrawCommand::Fill {
+                shape,
+                transform,
+                color,
+                opacity,
+            } => {
+                if *opacity > 0.0 && transform.has_area() {
+                    let color = color.with_opacity(*opacity).to_peniko();
+                    let transform = transform.to_kurbo();
+                    match shape {
+                        Shape::Rect(rect) => {
+                            if !rect.is_empty() {
+                                scene.fill(Fill::NonZero, transform, color, None, &rect.to_kurbo());
+                            }
+                        }
+                        Shape::RoundedRect { .. } | Shape::Ellipse(_) | Shape::Path(_) => {
+                            let path = shape.to_path();
+                            if !path.is_empty() {
+                                scene.fill(Fill::NonZero, transform, color, None, &path);
+                            }
+                        }
+                    }
                 }
             }
-            DrawCommand::FillRoundedRect {
-                rect,
-                radius,
+            DrawCommand::Stroke {
+                shape,
+                width,
+                transform,
                 color,
+                opacity,
             } => {
-                if !rect.is_empty() {
-                    fill(
-                        &mut scene,
-                        color.to_peniko(),
-                        &rounded_rect_path(*rect, *radius),
+                if *opacity > 0.0 && *width > 0.0 && transform.has_area() {
+                    scene.stroke(
+                        &kurbo::Stroke::new(*width),
+                        transform.to_kurbo(),
+                        color.with_opacity(*opacity).to_peniko(),
+                        None,
+                        &shape.to_path(),
                     );
                 }
             }
-            DrawCommand::FillEllipse { rect, color } => {
-                if !rect.is_empty() {
-                    fill(&mut scene, color.to_peniko(), &ellipse_path(*rect));
+            DrawCommand::PushClip { shape, transform } => push_clip(&mut scene, shape, *transform),
+            DrawCommand::PopClip => scene.pop_layer(),
+            DrawCommand::GlyphRun {
+                run,
+                transform,
+                opacity,
+            } => {
+                if *opacity > 0.0 && transform.has_area() {
+                    fill_glyphs(&mut scene, run, *transform, *opacity);
                 }
             }
-            DrawCommand::PushClip(shape) => push_clip(&mut scene, *shape),
-            DrawCommand::PopClip => scene.pop_layer(),
-            DrawCommand::GlyphRun(run) => fill_glyphs(&mut scene, run),
-            DrawCommand::Image { image, dst } => draw_image(&mut scene, image, *dst)?,
+            DrawCommand::Image {
+                image,
+                dst,
+                transform,
+                opacity,
+            } => {
+                if *opacity > 0.0 && transform.has_area() {
+                    draw_image(&mut scene, image, *dst, *transform, *opacity)?;
+                }
+            }
         }
     }
     Ok(scene)
 }
 
-fn fill(scene: &mut Scene, color: peniko::Color, shape: &impl kurbo::Shape) {
-    scene.fill(Fill::NonZero, Affine::IDENTITY, color, None, shape);
+fn push_clip(scene: &mut Scene, shape: &Shape, transform: Affine) {
+    // An isolated clip layer, matching the CPU backend. A transform without
+    // area leaves nothing inside the clip; Vello encodes an empty clip path as
+    // a layer that hides everything until the matching pop.
+    if transform.has_area() {
+        scene.push_clip_layer(Fill::NonZero, transform.to_kurbo(), &shape.to_path());
+    } else {
+        scene.push_clip_layer(
+            Fill::NonZero,
+            kurbo::Affine::IDENTITY,
+            &kurbo::BezPath::new(),
+        );
+    }
 }
 
-fn push_clip(scene: &mut Scene, shape: ClipShape) {
-    // An isolated clip layer, matching the CPU backend.
-    scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &shape.to_path());
-}
-
-fn fill_glyphs(scene: &mut Scene, run: &GlyphRun) {
+fn fill_glyphs(scene: &mut Scene, run: &GlyphRun, transform: Affine, opacity: f32) {
     scene
         .draw_glyphs(run.font.font_data())
+        .transform(transform.to_kurbo())
         .font_size(run.font_size)
         // Unhinted, matching the CPU backend.
         .hint(false)
         .normalized_coords(&run.normalized_coords)
-        .brush(run.color.to_peniko())
+        .brush(run.color.with_opacity(opacity).to_peniko())
         .draw(
             Fill::NonZero,
             run.glyphs.iter().map(|g| vello::Glyph {
@@ -408,7 +455,13 @@ fn fill_glyphs(scene: &mut Scene, run: &GlyphRun) {
         );
 }
 
-fn draw_image(scene: &mut Scene, image: &ImageData, dst: Rect) -> Result<(), RenderError> {
+fn draw_image(
+    scene: &mut Scene,
+    image: &ImageData,
+    dst: Rect,
+    transform: Affine,
+    opacity: f32,
+) -> Result<(), RenderError> {
     if dst.is_empty() {
         return Ok(());
     }
@@ -428,11 +481,12 @@ fn draw_image(scene: &mut Scene, image: &ImageData, dst: Rect) -> Result<(), Ren
             width: image.width(),
             height: image.height(),
         },
-        sampler: image_sampler(),
+        // Vello multiplies every image pixel by the sampler's alpha.
+        sampler: image_sampler().with_alpha(opacity),
     };
     scene.fill(
         Fill::NonZero,
-        Affine::IDENTITY,
+        transform.to_kurbo(),
         &brush,
         Some(image_paint_transform(image, dst)),
         &dst.to_kurbo(),
