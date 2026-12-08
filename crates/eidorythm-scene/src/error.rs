@@ -6,6 +6,9 @@ use serde::Serialize;
 
 /// What went wrong, as a stable machine-readable code.
 ///
+/// The first group of codes comes from loading ([`crate::load_str`]), the rest
+/// from semantic validation ([`crate::validate`]).
+///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -21,8 +24,43 @@ pub enum ErrorCode {
     InvalidStructure,
     /// The input is larger than [`crate::MAX_INPUT_BYTES`].
     LimitInputSize,
-    /// Arrays and objects are nested deeper than [`crate::MAX_JSON_DEPTH`].
+    /// Arrays and objects are nested deeper than [`crate::MAX_JSON_DEPTH`], or
+    /// nodes are nested deeper than [`crate::MAX_NESTING_DEPTH`].
     LimitNestingDepth,
+    /// An asset, composition or node has an empty id.
+    EmptyId,
+    /// A node has the id of an earlier node, a composition the id of an
+    /// earlier composition, or an asset the id of an earlier asset.
+    DuplicateId,
+    /// A node refers to an asset id that does not exist or names an asset of
+    /// the wrong kind.
+    DanglingAssetReference,
+    /// A `composition` node refers to a composition id that does not exist.
+    DanglingCompositionReference,
+    /// Compositions contain each other in a cycle, including a composition
+    /// that contains itself.
+    CompositionCycle,
+    /// A keyframe's time is earlier than the time of the keyframe before it.
+    KeyframesUnsorted,
+    /// A keyframe's time equals the time of the keyframe before it.
+    KeyframesDuplicateTime,
+    /// A keyframed property has no keyframes.
+    EmptyKeyframes,
+    /// A number or time is outside the range its property allows.
+    ValueOutOfRange,
+    /// A number is NaN or infinite.
+    NonFiniteNumber,
+    /// An asset path is absolute, has a drive prefix or contains a backslash.
+    AbsoluteAssetPath,
+    /// An asset path climbs above the project directory with `..`.
+    AssetPathEscapesProject,
+    /// The project has more nodes than [`crate::MAX_NODES`].
+    LimitNodeCount,
+    /// A composition's canvas exceeds [`crate::MAX_CANVAS_DIMENSION`] or
+    /// [`crate::MAX_CANVAS_PIXELS`].
+    LimitCanvasSize,
+    /// A composition has more frames than [`crate::MAX_FRAMES`].
+    LimitFrameCount,
 }
 
 impl ErrorCode {
@@ -34,6 +72,21 @@ impl ErrorCode {
         Self::InvalidStructure,
         Self::LimitInputSize,
         Self::LimitNestingDepth,
+        Self::EmptyId,
+        Self::DuplicateId,
+        Self::DanglingAssetReference,
+        Self::DanglingCompositionReference,
+        Self::CompositionCycle,
+        Self::KeyframesUnsorted,
+        Self::KeyframesDuplicateTime,
+        Self::EmptyKeyframes,
+        Self::ValueOutOfRange,
+        Self::NonFiniteNumber,
+        Self::AbsoluteAssetPath,
+        Self::AssetPathEscapesProject,
+        Self::LimitNodeCount,
+        Self::LimitCanvasSize,
+        Self::LimitFrameCount,
     ];
 
     /// The code as written in JSON output, for example `"unknown_field"`.
@@ -45,6 +98,21 @@ impl ErrorCode {
             Self::InvalidStructure => "invalid_structure",
             Self::LimitInputSize => "limit_input_size",
             Self::LimitNestingDepth => "limit_nesting_depth",
+            Self::EmptyId => "empty_id",
+            Self::DuplicateId => "duplicate_id",
+            Self::DanglingAssetReference => "dangling_asset_reference",
+            Self::DanglingCompositionReference => "dangling_composition_reference",
+            Self::CompositionCycle => "composition_cycle",
+            Self::KeyframesUnsorted => "keyframes_unsorted",
+            Self::KeyframesDuplicateTime => "keyframes_duplicate_time",
+            Self::EmptyKeyframes => "empty_keyframes",
+            Self::ValueOutOfRange => "value_out_of_range",
+            Self::NonFiniteNumber => "non_finite_number",
+            Self::AbsoluteAssetPath => "absolute_asset_path",
+            Self::AssetPathEscapesProject => "asset_path_escapes_project",
+            Self::LimitNodeCount => "limit_node_count",
+            Self::LimitCanvasSize => "limit_canvas_size",
+            Self::LimitFrameCount => "limit_frame_count",
         }
     }
 }
@@ -113,6 +181,40 @@ mod tests {
             let json = serde_json::to_string(code).unwrap();
             assert_eq!(json, format!("\"{}\"", code.as_str()));
         }
+    }
+
+    #[test]
+    fn all_lists_every_code_once() {
+        let mut codes = ErrorCode::ALL.to_vec();
+        codes.sort();
+        codes.dedup();
+        assert_eq!(codes.len(), ErrorCode::ALL.len());
+        // A new variant must be added to `ALL`: this match fails to compile
+        // until it is handled, and the count below must then be raised.
+        let _ = |code: ErrorCode| match code {
+            ErrorCode::InvalidJson
+            | ErrorCode::UnsupportedVersion
+            | ErrorCode::UnknownField
+            | ErrorCode::InvalidStructure
+            | ErrorCode::LimitInputSize
+            | ErrorCode::LimitNestingDepth
+            | ErrorCode::EmptyId
+            | ErrorCode::DuplicateId
+            | ErrorCode::DanglingAssetReference
+            | ErrorCode::DanglingCompositionReference
+            | ErrorCode::CompositionCycle
+            | ErrorCode::KeyframesUnsorted
+            | ErrorCode::KeyframesDuplicateTime
+            | ErrorCode::EmptyKeyframes
+            | ErrorCode::ValueOutOfRange
+            | ErrorCode::NonFiniteNumber
+            | ErrorCode::AbsoluteAssetPath
+            | ErrorCode::AssetPathEscapesProject
+            | ErrorCode::LimitNodeCount
+            | ErrorCode::LimitCanvasSize
+            | ErrorCode::LimitFrameCount => {}
+        };
+        assert_eq!(ErrorCode::ALL.len(), 21);
     }
 
     #[test]

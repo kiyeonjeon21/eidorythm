@@ -7,6 +7,10 @@
 //! - [`load_str`] reads a document strictly, rejecting unknown versions,
 //!   unknown members, wrong shapes and oversized or overly deep input with
 //!   structured [`Diagnostic`]s that carry a JSON Pointer.
+//! - [`validate`] checks the rules beyond structure (unique ids, resolvable
+//!   references, no composition cycles, sorted keyframes, value ranges, safe
+//!   asset paths and the resource limits such as [`MAX_NODES`]), reporting
+//!   every problem at once; [`load_and_validate`] does both steps.
 //! - [`to_canonical_string`] writes the one canonical form of a project, so
 //!   loading and saving a canonical document reproduces it byte for byte.
 //! - [`json_schema`] is the JSON Schema of the format, generated from the
@@ -29,13 +33,18 @@
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod error;
+mod limits;
 mod load;
 mod model;
 mod save;
 mod schema;
 mod starter;
+mod validate;
 
 pub use error::{Diagnostic, ErrorCode};
+pub use limits::{
+    MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NESTING_DEPTH, MAX_NODES,
+};
 pub use load::{MAX_INPUT_BYTES, MAX_JSON_DEPTH, load_str};
 pub use model::{
     Animatable, Asset, AssetKind, Clip, Color, Composition, CompositionRef, Easing, Ellipse,
@@ -44,3 +53,21 @@ pub use model::{
 };
 pub use save::{SaveError, to_canonical_string};
 pub use schema::{json_schema, json_schema_string};
+pub use validate::validate;
+
+/// Loads a project with [`load_str`] and checks it with [`validate`].
+///
+/// # Errors
+///
+/// Returns the loading diagnostic if the document cannot be loaded, and
+/// otherwise every validation diagnostic, in document order, if there is at
+/// least one.
+pub fn load_and_validate(input: &str) -> Result<Project, Vec<Diagnostic>> {
+    let project = load_str(input)?;
+    let diagnostics = validate(&project);
+    if diagnostics.is_empty() {
+        Ok(project)
+    } else {
+        Err(diagnostics)
+    }
+}
