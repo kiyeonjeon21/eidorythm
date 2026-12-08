@@ -1,0 +1,11 @@
+{
+  "title": "Orders per weekday",
+  "records": [
+    { "label": "Mon", "value": 42 },
+    { "label": "Tue", "value": 58 },
+    { "label": "Wed", "value": 51 },
+    { "label": "Thu", "value": 73 },
+    { "label": "Fri", "value": 96 },
+    { "label": "Sat", "value": 64 }
+  ]
+}
