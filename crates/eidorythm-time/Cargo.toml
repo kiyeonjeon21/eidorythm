@@ -1,0 +1,24 @@
+[package]
+name = "eidorythm-time"
+description = "Exact rational time, frame rates, time ranges and time remapping for Eidorythm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# Both are off by default, so the crate has no dependencies unless asked.
+serde = ["dep:serde"]
+schemars = ["dep:schemars"]
+
+[dependencies]
+schemars = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

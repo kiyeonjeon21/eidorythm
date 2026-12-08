@@ -1,0 +1,9 @@
+{
+  "operations": [
+    {
+      "op": "update_text",
+      "node_id": "intro_title_1",
+      "text": "Every edit,"
+    }
+  ]
+}

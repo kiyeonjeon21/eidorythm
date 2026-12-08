@@ -1,0 +1,92 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/kiyeonjeon21/eidorythm"
+rust-version = "1.94"
+
+[workspace.dependencies]
+# Rendering stack. These versions resolve to one wgpu, peniko and kurbo lineage;
+# see docs/adr/0001-rendering-stack.md before changing any of them.
+kurbo = "0.13.1"
+parley = { version = "0.13.0", default-features = false, features = ["std"] }
+peniko = "0.6.1"
+png = "0.18.1"
+vello = "0.12.1"
+vello_cpu = { version = "0.5.0", default-features = false, features = ["std", "text", "u8_pipeline"] }
+wgpu = "30.0.2"
+# The flattening, stroke expansion and premultiplication vello_cpu runs, which
+# the GPU backend applies before handing geometry and images to Vello, so both
+# backends rasterize the same line segments and texels.
+vello_common = { version = "0.5.0", default-features = false, features = ["std"] }
+# Glyph outlines for the GPU backend, the version vello_cpu's glyph renderer
+# reads them with.
+skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
+
+# Blocks on wgpu futures in the GPU backend.
+pollster = "1.0.3"
+# Probe example output.
+serde_json = "1.0.157"
+
+proptest = "1.12.0"
+# Statistics-driven benchmarks for `cargo bench` (MIT OR Apache-2.0). Only
+# cargo_bench_support: no rayon and no plotters, which keeps the dependency
+# tree small; the reports are the text estimates and the JSON under
+# target/criterion.
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+
+# Project file format. eidorythm-time enables these only behind its optional
+# serde and schemars features; crates that derive add the derive feature.
+schemars = { version = "1.2.3", default-features = false, features = ["std"] }
+serde = "1.0.229"
+# JSON Pointer locations for typed deserialize errors in eidorythm-scene and
+# eidorythm-edit.
+serde_path_to_error = "0.1.20"
+# Validates documents against the generated JSON Schema in tests. No default
+# features, so no HTTP or file reference resolver.
+jsonschema = { version = "0.65.0", default-features = false }
+
+# The peak resident set size `eidorythm benchmark` reports, through the safe
+# `getrusage` wrapper of its `resource` feature (MIT). rustix 1.1.6 has no
+# getrusage, and the SDK forbids unsafe code, so libc cannot be called directly.
+nix = { version = "0.32.0", default-features = false, features = ["resource"] }
+
+# Command-line parsing for the eidorythm binary; the crate adds the derive
+# feature.
+clap = "4.6.10"
+
+eidorythm-edit = { version = "0.1.0", path = "crates/eidorythm-edit" }
+eidorythm-eval = { version = "0.1.0", path = "crates/eidorythm-eval" }
+# Without default features, so the GPU backend is opt-in everywhere: the SDK
+# forwards its `gpu` feature to eidorythm-render, and the CLI enables the SDK's
+# by default. A CPU-only build therefore carries no GPU dependency.
+eidorythm-render = { version = "0.1.0", path = "crates/eidorythm-render", default-features = false }
+eidorythm-scene = { version = "0.1.0", path = "crates/eidorythm-scene" }
+eidorythm-sdk = { version = "0.1.0", path = "crates/eidorythm-sdk", default-features = false }
+eidorythm-time = { version = "0.1.0", path = "crates/eidorythm-time" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+dbg_macro = "warn"
+doc_markdown = "warn"
+explicit_iter_loop = "warn"
+manual_let_else = "warn"
+missing_errors_doc = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+uninlined_format_args = "warn"

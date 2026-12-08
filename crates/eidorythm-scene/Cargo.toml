@@ -1,0 +1,23 @@
+[package]
+name = "eidorythm-scene"
+description = "The versioned .eido Media IR for Eidorythm: data model, strict loading, canonical saving and JSON Schema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+eidorythm-time = { workspace = true, features = ["serde", "schemars"] }
+schemars = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }
+# float_roundtrip makes every saved f64 load back bit for bit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+serde_path_to_error = { workspace = true }
+
+[dev-dependencies]
+jsonschema = { workspace = true }
+proptest = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,423 @@
+{
+  "version": 1,
+  "revision": 0,
+  "assets": [],
+  "compositions": [
+    {
+      "id": "main",
+      "width": 192,
+      "height": 112,
+      "frame_rate": "30",
+      "duration": "1",
+      "nodes": [
+        {
+          "id": "background",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 192.0,
+                "height": 112.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.96,
+                "g": 0.95,
+                "b": 0.92,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "half_red",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 8.0,
+                "y": 8.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.5
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 40.0,
+                "height": 40.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.86,
+                "g": 0.2,
+                "b": 0.18,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "half_blue",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 28.0,
+                "y": 28.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.5
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 40.0,
+                "height": 40.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.16,
+                "g": 0.36,
+                "b": 0.82,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "half_group",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 80.0,
+                "y": 8.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.5
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "group",
+            "children": [
+              {
+                "id": "group_green",
+                "transform": {
+                  "anchor": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "position": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "static": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "static": 0.0
+                  }
+                },
+                "opacity": {
+                  "static": 1.0
+                },
+                "clip": null,
+                "time_offset": "0",
+                "repeat": null,
+                "visibility": [],
+                "content": {
+                  "kind": "rect",
+                  "size": {
+                    "static": {
+                      "width": 40.0,
+                      "height": 40.0
+                    }
+                  },
+                  "fill": {
+                    "static": {
+                      "r": 0.18,
+                      "g": 0.62,
+                      "b": 0.36,
+                      "a": 1.0
+                    }
+                  },
+                  "stroke": null
+                }
+              },
+              {
+                "id": "group_orange",
+                "transform": {
+                  "anchor": {
+                    "static": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "position": {
+                    "static": {
+                      "x": 20.0,
+                      "y": 20.0
+                    }
+                  },
+                  "scale": {
+                    "static": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "static": 0.0
+                  }
+                },
+                "opacity": {
+                  "static": 1.0
+                },
+                "clip": null,
+                "time_offset": "0",
+                "repeat": null,
+                "visibility": [],
+                "content": {
+                  "kind": "rect",
+                  "size": {
+                    "static": {
+                      "width": 40.0,
+                      "height": 40.0
+                    }
+                  },
+                  "fill": {
+                    "static": {
+                      "r": 0.96,
+                      "g": 0.58,
+                      "b": 0.12,
+                      "a": 1.0
+                    }
+                  },
+                  "stroke": null
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "half_fill_stroke",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 144.0,
+                "y": 16.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.5
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "ellipse",
+            "size": {
+              "static": {
+                "width": 40.0,
+                "height": 40.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.52,
+                "g": 0.28,
+                "b": 0.72,
+                "a": 1.0
+              }
+            },
+            "stroke": {
+              "color": {
+                "static": {
+                  "r": 0.1,
+                  "g": 0.11,
+                  "b": 0.14,
+                  "a": 1.0
+                }
+              },
+              "width": {
+                "static": 8.0
+              }
+            }
+          }
+        },
+        {
+          "id": "quarter",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 8.0,
+                "y": 88.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.5
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 176.0,
+                "height": 16.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.1,
+                "g": 0.11,
+                "b": 0.14,
+                "a": 0.5
+              }
+            },
+            "stroke": null
+          }
+        }
+      ]
+    }
+  ]
+}

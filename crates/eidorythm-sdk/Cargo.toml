@@ -1,0 +1,48 @@
+[package]
+name = "eidorythm-sdk"
+description = "Loads, evaluates and renders Eidorythm projects to PNG frames, PNG sequences and MP4 video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+# The GPU backend (Vello on wgpu). Without it every render runs on the CPU.
+gpu = ["eidorythm-render/gpu"]
+
+[dependencies]
+eidorythm-edit = { workspace = true }
+eidorythm-eval = { workspace = true }
+eidorythm-render = { workspace = true }
+eidorythm-scene = { workspace = true }
+eidorythm-time = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true }
+
+[dev-dependencies]
+# Reading the structured data and edit files of the examples and tests.
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+# The flagship benchmarks of `cargo bench`, on the CPU backend only.
+criterion = { workspace = true }
+
+# These two demos carry `#[cfg(test)]` checks of their output (contrast of
+# every variation, tick labels against their gridlines); `test = true` makes
+# `cargo test` build and run them. The other examples stay auto-discovered.
+[[example]]
+name = "demo_c_data_to_motion"
+test = true
+
+[[example]]
+name = "demo_e_variations"
+test = true
+
+# Criterion runs its own main, so the bench has no libtest harness.
+[[bench]]
+name = "flagship"
+harness = false
+
+[lints]
+workspace = true

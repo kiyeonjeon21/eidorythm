@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "revision": 0,
+  "assets": [
+    {
+      "id": "checker",
+      "kind": "image",
+      "path": "assets/checker.png"
+    }
+  ],
+  "compositions": [
+    {
+      "id": "main",
+      "width": 160,
+      "height": 96,
+      "frame_rate": "30",
+      "duration": "1",
+      "nodes": [
+        {
+          "id": "background",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "rect",
+            "size": {
+              "static": {
+                "width": 160.0,
+                "height": 96.0
+              }
+            },
+            "fill": {
+              "static": {
+                "r": 0.96,
+                "g": 0.95,
+                "b": 0.92,
+                "a": 1.0
+              }
+            },
+            "stroke": null
+          }
+        },
+        {
+          "id": "checker",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 8.0,
+                "y": 16.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "image",
+            "asset": "checker",
+            "size": {
+              "static": {
+                "width": 64.0,
+                "height": 64.0
+              }
+            }
+          }
+        },
+        {
+          "id": "checker_wide",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 0.0,
+                "y": 0.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 80.0,
+                "y": 16.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 0.0
+            }
+          },
+          "opacity": {
+            "static": 0.5
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "image",
+            "asset": "checker",
+            "size": {
+              "static": {
+                "width": 72.0,
+                "height": 32.0
+              }
+            }
+          }
+        },
+        {
+          "id": "checker_rotated",
+          "transform": {
+            "anchor": {
+              "static": {
+                "x": 12.0,
+                "y": 12.0
+              }
+            },
+            "position": {
+              "static": {
+                "x": 116.0,
+                "y": 72.0
+              }
+            },
+            "scale": {
+              "static": {
+                "x": 1.0,
+                "y": 1.0
+              }
+            },
+            "rotation": {
+              "static": 20.0
+            }
+          },
+          "opacity": {
+            "static": 1.0
+          },
+          "clip": null,
+          "time_offset": "0",
+          "repeat": null,
+          "visibility": [],
+          "content": {
+            "kind": "image",
+            "asset": "checker",
+            "size": {
+              "static": {
+                "width": 24.0,
+                "height": 24.0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

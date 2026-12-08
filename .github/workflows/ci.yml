@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # The toolchain the workspace is developed and checked with. Pinned so a
+      # new stable release cannot add lints that fail the build on its own.
+      - name: Install Rust 1.94.1
+        run: |
+          rustup toolchain install 1.94.1 --profile minimal --component rustfmt,clippy
+          rustup default 1.94.1
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-1.94.1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-1.94.1-
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy without default features (CPU-only build)
+        run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+
+      # cpu_gpu_within_tolerance is the one test that opens a GPU device.
+      # Hosted macOS runners expose a virtual Metal adapter, and CI is meant to
+      # run on the CPU backend, so it is skipped here. Nothing else is skipped:
+      # every other GPU test is already opt-in (#[ignore]) or compiled only
+      # without the `gpu` feature, and the ffmpeg tests skip themselves when no
+      # ffmpeg is on PATH.
+      - name: Test
+        run: cargo test --workspace -- --skip cpu_gpu_within_tolerance
+
+      - name: Test the renderer without the gpu feature
+        run: cargo test -p eidorythm-render --no-default-features

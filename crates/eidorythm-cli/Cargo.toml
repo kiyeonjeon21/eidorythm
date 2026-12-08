@@ -1,0 +1,30 @@
+[package]
+name = "eidorythm-cli"
+description = "The eidorythm command-line tool: creates, validates, describes and renders .eido projects"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "eidorythm"
+path = "src/main.rs"
+
+[features]
+default = ["gpu"]
+# The GPU backend (Vello on wgpu). Without it every render runs on the CPU and
+# the binary carries no GPU dependency.
+gpu = ["eidorythm-sdk/gpu"]
+
+[dependencies]
+clap = { workspace = true, features = ["derive"] }
+eidorythm-eval = { workspace = true }
+eidorythm-scene = { workspace = true }
+eidorythm-sdk = { workspace = true }
+eidorythm-time = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
