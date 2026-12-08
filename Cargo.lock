@@ -433,6 +433,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eidorythm-edit"
+version = "0.1.0"
+dependencies = [
+ "eidorythm-scene",
+ "eidorythm-time",
+ "jsonschema",
+ "schemars",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+]
+
+[[package]]
 name = "eidorythm-eval"
 version = "0.1.0"
 dependencies = [

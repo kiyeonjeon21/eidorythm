@@ -38,7 +38,8 @@ proptest = "1.12.0"
 # serde and schemars features; crates that derive add the derive feature.
 schemars = { version = "1.2.3", default-features = false, features = ["std"] }
 serde = "1.0.229"
-# JSON Pointer locations for typed deserialize errors in eidorythm-scene.
+# JSON Pointer locations for typed deserialize errors in eidorythm-scene and
+# eidorythm-edit.
 serde_path_to_error = "0.1.20"
 # Validates documents against the generated JSON Schema in tests. No default
 # features, so no HTTP or file reference resolver.
@@ -48,6 +49,7 @@ jsonschema = { version = "0.65.0", default-features = false }
 # feature.
 clap = "4.6.10"
 
+eidorythm-edit = { version = "0.1.0", path = "crates/eidorythm-edit" }
 eidorythm-eval = { version = "0.1.0", path = "crates/eidorythm-eval" }
 # Without default features, so the GPU backend is opt-in everywhere: the SDK
 # forwards its `gpu` feature to eidorythm-render, and the CLI enables the SDK's

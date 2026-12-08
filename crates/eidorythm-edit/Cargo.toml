@@ -1,0 +1,23 @@
+[package]
+name = "eidorythm-edit"
+description = "Structured edits for Eidorythm projects: typed operations, atomic revisioned batches, undo and redo, and the edit JSON Schema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+eidorythm-scene = { workspace = true }
+eidorythm-time = { workspace = true, features = ["serde", "schemars"] }
+schemars = { workspace = true, features = ["derive"] }
+serde = { workspace = true, features = ["derive"] }
+# float_roundtrip makes every written f64 parse back bit for bit.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+serde_path_to_error = { workspace = true }
+
+[dev-dependencies]
+jsonschema = { workspace = true }
+
+[lints]
+workspace = true
