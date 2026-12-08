@@ -6,8 +6,8 @@
 //! eyebrow is tracked out, the chart bars are clipped groups whose rounded
 //! fill rises from the baseline, the axis has a `0` label, the end card shows
 //! the tagline and keeps a subtle motion going until the last frame, and every
-//! scene that leaves before the end has faded out by its last visible frame.
-//! No GPU is used.
+//! scene that leaves before the end fades out in small steps and has faded out
+//! by its last visible frame. No GPU is used.
 
 use std::collections::HashSet;
 use std::fs;
@@ -50,6 +50,14 @@ const END_CARD_FRAMES: (i64, i64) = (225, 299);
 /// The highest accumulated opacity a node may have on the last frame before
 /// it is hidden, so that it does not vanish in one frame.
 const FADED_OUT: f64 = 0.005;
+
+/// The largest change of accumulated opacity between two frames of an
+/// outgoing fade, so that no single frame jumps.
+const MAX_FADE_STEP: f64 = 0.25;
+
+/// The highest opacity an outgoing fade may have on the frame before it
+/// reaches [`FADED_OUT`], so that the final step into nothing is small too.
+const MAX_LAST_STEP_FROM: f64 = 0.05;
 
 /// The size the frames are compared at, a quarter of the canvas.
 const SMALL: (u32, u32) = (480, 270);
@@ -193,15 +201,17 @@ fn bar_heights(project: &Project, seconds: &str) -> Vec<f64> {
 }
 
 /// A visibility interval that ends before the composition does, with the
-/// node it belongs to and the time of the last frame inside it.
+/// node it belongs to, its start and end and the time of the last frame
+/// inside it.
 struct Exit<'a> {
     node: &'a Node,
+    start: Timestamp,
     end: Timestamp,
     last_frame: Timestamp,
 }
 
 /// Every visibility interval in `nodes` and below them that ends before
-/// `duration`, with its end and the start of the last frame of `frame_rate`
+/// `duration`, with its start, its end and the start of the last frame of `frame_rate`
 /// strictly inside it, both on the composition timeline. `offset` is where
 /// the local timeline of `nodes`' parent starts on the composition timeline:
 /// a node's intervals are on its parent's timeline.
@@ -228,6 +238,7 @@ fn exits<'a>(
             if last_frame >= start {
                 out.push(Exit {
                     node,
+                    start,
                     end,
                     last_frame,
                 });
@@ -579,6 +590,85 @@ fn flagship_outgoing_fades_reach_zero_before_their_interval_ends() {
                 exit.node.id,
                 exit.end
             );
+        }
+    }
+}
+
+/// The highest accumulated opacity among the visible nodes of `exit`'s
+/// subtree at `time`, 0 when none is visible.
+fn shown_opacity(project: &Project, exit: &Exit, time: Timestamp) -> f64 {
+    let scene = scene_at(project, time);
+    let mut ids = Vec::new();
+    subtree_ids(exit.node, &mut ids);
+    ids.iter()
+        .map(|id| evaluated(&scene, id))
+        .filter(|node| node.visible)
+        .map(|node| node.opacity)
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn flagship_outgoing_fades_step_down_in_small_steps() {
+    let project = project();
+    let composition = &project.compositions[0];
+    let frame_rate = composition.frame_rate;
+    let mut found = Vec::new();
+    exits(
+        &composition.nodes,
+        Duration::ZERO,
+        frame_rate,
+        composition.duration,
+        &mut found,
+    );
+    assert!(
+        found.len() >= 2,
+        "expected at least two visibility intervals ending before the composition does, found {}",
+        found.len()
+    );
+    for exit in &found {
+        let last = frame_rate.frame_index(exit.last_frame).unwrap();
+        let mut first = frame_rate.frame_index(exit.start).unwrap();
+        if frame_rate.time_of_frame(first).unwrap() < exit.start {
+            first += 1;
+        }
+        // The opacity of every frame inside the interval, last frame first.
+        let opacities: Vec<(Timestamp, f64)> = (first..=last)
+            .rev()
+            .map(|frame| {
+                let time = frame_rate.time_of_frame(frame).unwrap();
+                (time, shown_opacity(&project, exit, time))
+            })
+            .collect();
+        // The fade is the run of frames, ending on the last frame, over which
+        // the opacity never rises.
+        let fade_len = opacities
+            .windows(2)
+            .take_while(|pair| pair[1].1 >= pair[0].1)
+            .count()
+            + 1;
+        let fade = &opacities[..fade_len];
+        assert!(
+            fade.last().unwrap().1 > FADED_OUT,
+            "{} never fades: it is at opacity {} throughout {} s to {} s",
+            exit.node.id,
+            fade.last().unwrap().1,
+            exit.start,
+            exit.end
+        );
+        for pair in fade.windows(2) {
+            let ((later, after), (earlier, before)) = (pair[0], pair[1]);
+            assert!(
+                before - after <= MAX_FADE_STEP,
+                "{} fades from opacity {before} at {earlier} s to {after} at {later} s, a step over {MAX_FADE_STEP}",
+                exit.node.id
+            );
+            if after <= FADED_OUT && before > FADED_OUT {
+                assert!(
+                    before <= MAX_LAST_STEP_FROM,
+                    "{} drops from opacity {before} at {earlier} s to {after} at {later} s, its final step into nothing starts above {MAX_LAST_STEP_FROM}",
+                    exit.node.id
+                );
+            }
         }
     }
 }

@@ -347,14 +347,15 @@ The two headline lines, the chart title and the wordmark are set in Inter SemiBo
 
 | Segment | Start | End | What plays |
 | --- | --- | --- | --- |
-| Intro | 0 s | 3 s | An orbit of a ring, a rotating rounded square, a dot and a triangle is on screen from the first frame; the eyebrow line, the two title lines and the subtitle slide and fade in from 0.1 s to 1.8 s, and the whole intro fades out from 77/30 s (about 2.57 s) and is fully transparent on frame 89 (89/30 s), its last visible frame. |
-| Chart | 3 s | 7 s | A bar chart of five weeks: the title, grid, axis and labels, with a 0 label at the baseline, fade in from 0 from 3 s; the five bars, each with rounded top corners and a square bottom on the axis, rise from the baseline one after another from 3.5 s to 5.5 s, each value appears as its bar finishes, the last bar turns from blue to coral from 5.5 s to 5.9 s, and the whole chart fades out from 197/30 s (about 6.57 s) and is fully transparent on frame 209 (209/30 s), its last visible frame. |
+| Intro | 0 s | 3 s | An orbit of a ring, a rotating rounded square, a dot and a triangle is on screen from the first frame; the eyebrow line, the two title lines and the subtitle slide and fade in from 0.1 s to 1.8 s, and the whole intro eases out from 2.5 s and is fully transparent on frame 89 (89/30 s), its last visible frame. |
+| Chart | 3 s | 7 s | A bar chart of five weeks: the title, grid, axis and labels, with a 0 label at the baseline, fade in from 0 from 3 s; the five bars, each with rounded top corners and a square bottom on the axis, rise from the baseline one after another from 3.5 s to 5.5 s, each value appears as its bar finishes, the last bar turns from blue to coral from 5.5 s to 5.9 s, and the whole chart eases out from 6.5 s and is fully transparent on frame 209 (209/30 s), its last visible frame. |
 | End card | 7 s | 10 s | The mark, an abstract symbol of a diamond inside a thin orbit ring on a rounded tile, spins and scales in from nothing, the word Eidorythm slides in beside it and the tagline `Form. Time. Computation.` fades in by 8.5 s; a small dot keeps circling the orbit at a steady speed until the last frame, so the card never freezes while the wordmark and tagline stay still. |
 
 A thin progress line along the bottom edge grows across the whole 10 seconds.
 The intro, the chart and the end card are groups shown through the `visibility` intervals `[0, 3)`, `[3, 7)` and `[7, 10)`.
-The chart and the end card have a `time_offset` of 3 and 7 seconds, so their keyframes are written in their own local time: the chart's fade-out runs from local 107/30 s to 119/30 s.
+The chart and the end card have a `time_offset` of 3 and 7 seconds, so their keyframes are written in their own local time: the chart's fade-out runs from local 7/2 s to 119/30 s.
 Each outgoing fade ends one frame before its interval does, so the last frame on which a segment is visible already shows it at opacity 0, and the next segment takes over from an empty background instead of cutting away a half-visible one.
+Each fade lasts 14 frames and uses the ease-in-out curve `cubic_bezier(0.4, 0, 0.2, 1)`, whose slope is 0 at its end, so the opacity changes by at most about 0.19 between two frames and creeps into 0 (0.029, 0.012, 0.003, 0) instead of dropping from a visible value.
 Each bar is a group clipped to the bar's final box, whose bottom edge lies on the axis at y 900, holding a `rounded_rect` that is taller than the box by its corner radius and slides up from below the baseline.
 Its top corners therefore stay circular at every frame, and the clip cuts its bottom square on the axis.
 
@@ -366,8 +367,9 @@ The same test checks that the frames are not blank, differ over time and show th
 It also checks that something in the end card changes on every frame from 7.5 s to the last frame, and that this motion stays subtle: fewer than 5 percent of the pixels change from 8 s to the last frame, and the wordmark and tagline stay fully opaque within 8 pixels of their place from 8.5 s on.
 `flagship_outgoing_fades_reach_zero_before_their_interval_ends` guards the scene changes: it reads every visibility interval of every node from the loaded project, on the composition timeline, takes the last frame inside each interval that ends before the composition does, evaluates the project there, and requires the node and each of its visible descendants to have an accumulated opacity of at most 0.005.
 Nothing in it is specific to the current file, so a new segment or a moved interval is checked the same way.
+`flagship_outgoing_fades_step_down_in_small_steps` walks the same intervals frame by frame: over the frames before the last one on which the opacity never rises, no step may exceed 0.25, and the frame before the opacity reaches 0.005 may be at most 0.05, so a fade that is steep at its end fails even when its last frame is at 0.
 
-The frame at 2.5 s is before either fade starts and the frame at 6 s is before the chart's, so the M8 fix of the fades left them unchanged.
+The intro's fade starts at 2.5 s, where it is still at opacity 1, and the chart's starts at 6.5 s, so the M8 fix of the fades left the frames at 2.5 s and 6 s unchanged.
 `inspect` shows the fix directly:
 
 ```sh

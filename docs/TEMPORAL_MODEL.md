@@ -98,13 +98,18 @@ This list is the `visibility` of the node `caption` in `fixtures/projects/valid/
 Because an interval is half-open, `end` itself is never shown: the last frame inside `[start, end)` is the one at `end - 1/fps`, for an interval that ends on a frame boundary.
 A node that fades out and then hides must therefore reach opacity 0 on or before that last frame, at `end - 1/fps` or earlier.
 A fade whose last keyframe sits exactly at `end` is never seen to finish: on the last shown frame the node is still partly visible, and on the next frame it disappears at once, a visible pop.
+The easing matters as much as the timing.
+A `cubic_bezier` whose `x2` is 1 has a vertical tangent at its end, so the value changes fastest on the last frames: a fade-out with such a curve still drops from a visible opacity straight to 0 wherever its keyframes sit, and moving the keyframes only moves the pop.
+A fade-out should use a curve that is flat at its end, such as the ease-in-out `cubic_bezier(0.4, 0, 0.2, 1)` or an ease-out, and last long enough that every frame-to-frame step is small.
 
 The flagship shows the rule at 30 frames per second, where the last frame before 3 seconds is at 89/30 seconds:
 
-- `intro` is visible on `[0, 3)` and its opacity keyframes go from 1 at 77/30 seconds to 0 at 89/30 seconds, so the frame at 89/30 seconds is the first frame at opacity 0 and the change at 3 seconds hides a node that is already invisible.
-- `chart` is visible on `[3, 7)` of the composition and has a `time_offset` of `"3"`, so its keyframes are in local time: its opacity goes from 1 at 107/30 to 0 at 119/30 local seconds, which is 209/30 seconds of the composition, the last frame before 7 seconds.
+- `intro` is visible on `[0, 3)` and its opacity keyframes go from 1 at 5/2 seconds to 0 at 89/30 seconds with `cubic_bezier(0.4, 0, 0.2, 1)`, so the frame at 89/30 seconds is the first frame at opacity 0 and the change at 3 seconds hides a node that is already invisible.
+- `chart` is visible on `[3, 7)` of the composition and has a `time_offset` of `"3"`, so its keyframes are in local time: its opacity goes from 1 at 7/2 to 0 at 119/30 local seconds with the same curve, which ends at 209/30 seconds of the composition, the last frame before 7 seconds.
+- Over these 14 frames the opacity changes by at most about 0.19 per frame, and its last visible values are 0.029, 0.012 and 0.003 before 0.
 
 The test `flagship_outgoing_fades_reach_zero_before_their_interval_ends` in `crates/eidorythm-render/tests/flagship.rs` checks this for the flagship: it walks every node of the composition, groups included, maps each visibility interval onto the composition timeline through the time offsets of the enclosing groups, evaluates the last frame inside each interval that ends before the composition does, and requires the accumulated opacity of the node and its visible descendants to be at most 0.005.
+`flagship_outgoing_fades_step_down_in_small_steps` in the same file walks each such interval frame by frame and bounds the fade itself: no frame-to-frame step of the highest visible opacity may exceed 0.25, and the frame before it reaches 0.005 may be at most 0.05.
 `eidorythm inspect examples/flagship.eido --time 89/30 --json` shows the same: `intro` has `opacity` 0 there.
 
 ## Keyframes
