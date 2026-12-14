@@ -89,9 +89,18 @@ fn assert_normalized(value: Rational) {
     );
 }
 
-/// `a/b == c/d` checked by cross-multiplication in 128 bits.
+/// Whether `value` equals `num/den`, by comparing it with the reduced form of
+/// `num/den`: every `Rational` is normalized, so equal values have equal
+/// parts. Unlike cross-multiplication, this cannot overflow, even when `den`
+/// is a power of ten far beyond `i64`.
 fn same_value(value: Rational, num: i128, den: i128) -> bool {
-    i128::from(value.numer()) * den == num * i128::from(value.denom())
+    assert_ne!(den, 0, "{num}/{den} has a zero denominator");
+    let divisor = i128::try_from(gcd(num.unsigned_abs(), den.unsigned_abs())).unwrap();
+    let (mut num, mut den) = (num / divisor, den / divisor);
+    if den < 0 {
+        (num, den) = (-num, -den);
+    }
+    i128::from(value.numer()) == num && i128::from(value.denom()) == den
 }
 
 /// Absolute value of a test input that is known to be far from `i64::MIN`.
@@ -505,4 +514,18 @@ proptest! {
             Err(error) => prop_assert!(matches!(error, TimeError::Overflow | TimeError::ZeroScale)),
         }
     }
+}
+
+/// A 20-digit fraction whose reduced denominator still fits in `i64`, so the
+/// value is accepted, while the unreduced denominator is `10^20`. Comparing it
+/// by cross-multiplication overflowed `i128`; this input was found by
+/// `prop_decimal_parse_matches_integer_construction`.
+#[test]
+fn long_decimal_fraction_compares_without_overflow() {
+    let text = "87.11230000023157930240";
+    let num: i128 = 8_711_230_000_023_157_930_240;
+    let den: i128 = 100_000_000_000_000_000_000;
+    let parsed = Rational::parse_decimal(text).unwrap();
+    assert_normalized(parsed);
+    assert!(same_value(parsed, num, den), "{text} parsed as {parsed}");
 }
