@@ -6,7 +6,9 @@
 //!
 //! Every field is always written, including empty lists and absent optional
 //! values (`null`), and every field is required on load, so a project has
-//! exactly one canonical form.
+//! exactly one canonical form. The one exception is a node's optional
+//! [`Node::name`]: it is left out of the document when the node has none and
+//! may be missing on load, but never `null`.
 //!
 //! Time is never a float: timestamps, durations and frame rates are exact
 //! rationals from [`eidorythm_time`], written as strings such as `"5/2"`.
@@ -18,7 +20,7 @@
 
 use eidorythm_time::{Duration, FrameRate, Timestamp};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// The format version this crate reads and writes.
 ///
@@ -95,6 +97,20 @@ pub struct Composition {
 pub struct Node {
     /// The project-unique id of the node.
     pub id: String,
+    /// An optional human-readable name, separate from the stable `id`.
+    ///
+    /// It is the one member that is left out of the document when absent and
+    /// may be missing on load; when present it must be a string, never
+    /// `null`. Names need not be unique; validation only requires a present
+    /// name to be non-empty, free of control characters and at most
+    /// [`crate::MAX_NAME_LENGTH`] characters long.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_string"
+    )]
+    #[schemars(with = "String")]
+    pub name: Option<String>,
     /// The placement of the node relative to its parent.
     pub transform: Transform,
     /// The opacity of the node and its children, from 0 (transparent) to 1
@@ -114,6 +130,15 @@ pub struct Node {
     pub visibility: Vec<TimeInterval>,
     /// The kind of the node and its kind-specific data.
     pub content: NodeContent,
+}
+
+/// Reads a member that is present as a string, rejecting `null` and every
+/// other type. A missing member is handled by `#[serde(default)]`.
+fn present_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
 }
 
 /// The placement of a node relative to its parent.

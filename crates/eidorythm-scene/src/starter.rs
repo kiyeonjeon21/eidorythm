@@ -79,11 +79,13 @@ impl Project {
 }
 
 impl Node {
-    /// A node with the given id and content, an identity transform, full
-    /// opacity, no clip, no time offset, no repetition and always visible.
+    /// A node with the given id and content, no name, an identity transform,
+    /// full opacity, no clip, no time offset, no repetition and always
+    /// visible.
     pub fn new(id: impl Into<String>, content: NodeContent) -> Self {
         Self {
             id: id.into(),
+            name: None,
             transform: Transform::identity(),
             opacity: Animatable::Static(1.0),
             clip: None,

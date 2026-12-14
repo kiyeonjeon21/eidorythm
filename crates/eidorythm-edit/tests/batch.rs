@@ -70,6 +70,43 @@ fn a_validation_failure_after_good_operations_is_attributed_to_its_operation() {
 }
 
 #[test]
+fn a_bad_set_name_after_good_operations_leaves_the_project_unchanged() {
+    let project = sample();
+    let before = canonical(&project);
+    let good = vec![
+        json!({"op": "set_name", "node_id": "badge", "name": "Badge"}),
+        json!({"op": "update_text", "node_id": "card_title", "text": "Changed"}),
+    ];
+    // The good operations alone would change the project.
+    let changed = apply_batch(&project, &batch(None, good.clone())).unwrap();
+    assert_eq!(node(&changed, "badge").name.as_deref(), Some("Badge"));
+
+    let cases = [
+        (
+            json!({"op": "set_name", "node_id": "card_box", "name": ""}),
+            ErrorCode::InvalidName,
+            "card_box",
+        ),
+        (
+            json!({"op": "set_name", "node_id": "nobody", "name": "Nobody"}),
+            ErrorCode::UnknownNode,
+            "nobody",
+        ),
+    ];
+    for (bad, code, node_id) in cases {
+        let mut operations = good.clone();
+        operations.push(bad);
+        let errors = apply_batch(&project, &batch(None, operations)).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].code, code);
+        assert_eq!(errors[0].path, "/operations/2");
+        assert_eq!(errors[0].node_id.as_deref(), Some(node_id));
+        assert_eq!(project, sample());
+        assert_eq!(canonical(&project), before);
+    }
+}
+
+#[test]
 fn a_batch_of_several_operations_raises_the_revision_by_one() {
     let mut project = sample();
     project.revision = 41;

@@ -497,6 +497,15 @@ impl NodeBuilder {
         self
     }
 
+    /// A human-readable name for the node, separate from its id; it must be
+    /// non-empty, free of control characters and at most
+    /// [`eidorythm_scene::MAX_NAME_LENGTH`] characters long.
+    #[must_use]
+    pub fn name(mut self, name: impl Into<String>) -> Self {
+        self.node.name = Some(name.into());
+        self
+    }
+
     /// Where the anchor lands in the parent's coordinates, in pixels.
     #[must_use]
     pub fn position(mut self, position: impl IntoAnimatable<Vec2>) -> Self {

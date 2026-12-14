@@ -164,6 +164,12 @@ Each file is written through a temporary file and renamed into place.
 A frame of a sequence is the same image `frame` renders at the same time and size, byte for byte on the CPU backend.
 A sequence needs no FFmpeg.
 
+From the SDK, `export_png_sequence` calls its progress callback after every frame, the last one included, and a callback that returns `ControlFlow::Break(())` cancels the export.
+No further frame is rendered, the callback is not called again, and every frame file that export wrote is removed, so the export fails with `cancelled` and leaves none of its frames behind.
+A frame that replaced an existing file is removed too, and the earlier file cannot be restored.
+The directory and every other file in it are left as they are.
+A failure other than a cancellation keeps the frames written before it.
+
 ### MP4 encoding
 
 An output path ending in `.mp4` is encoded by the `ffmpeg` program, run as a child process.
@@ -178,6 +184,8 @@ It is looked up only on `PATH`, as the first directory there holding an executab
 - FFmpeg writes to a hidden temporary file beside the output, `.<name>.<pid>.tmp`, which is renamed onto the output only after FFmpeg exits with status 0.
   If a frame cannot be rendered, FFmpeg stops accepting frames or exits with a failure status, FFmpeg is stopped, the temporary file is removed and an existing output file is left as it was; an FFmpeg failure is `ffmpeg_failed`, with the end of what FFmpeg wrote on stderr in its message.
   So a failed or interrupted encode never leaves a file at the output path.
+- From the SDK, `export_mp4` calls its progress callback after every frame, the last one included, and a callback that returns `ControlFlow::Break(())` cancels the export with `cancelled`.
+  FFmpeg's stdin is closed, FFmpeg is killed and waited for, the temporary file is removed and an existing output file is left as it was, the same cleanup as a failure.
 
 ### Bounded buffering
 

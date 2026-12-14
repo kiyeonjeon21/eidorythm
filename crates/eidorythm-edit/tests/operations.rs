@@ -1,4 +1,4 @@
-//! Each of the eleven operations: at least one test that applies it and
+//! Each of the twelve operations: at least one test that applies it and
 //! asserts the whole resulting project, and at least one that shows an
 //! invalid use is rejected.
 
@@ -8,8 +8,8 @@ use common::{
     applied, children, color, has_node, ids, next, node, node_mut, rejected, sample, size, text_mut,
 };
 use eidorythm_scene::{
-    Animatable, AssetKind, Easing, ErrorCode, Keyframe, Node, NodeContent, Project, Rect, Repeat,
-    TimeInterval,
+    Animatable, AssetKind, Easing, ErrorCode, Keyframe, MAX_NAME_LENGTH, Node, NodeContent,
+    Project, Rect, Repeat, TimeInterval,
 };
 use eidorythm_time::{Duration, Rational, Timestamp};
 use serde_json::{Value, json};
@@ -626,6 +626,131 @@ fn modify_time_range_rejects_nothing_to_change_and_empty_intervals() {
         json!({"op": "modify_time_range", "node_id": "badge", "visibility": [{"start": "2", "end": "2"}]}),
     );
     assert_one(&errors, ErrorCode::ValueOutOfRange, "badge");
+}
+
+// set_name
+
+#[test]
+fn set_name_sets_and_clears_the_name() {
+    let project = sample();
+    let named = applied(
+        &project,
+        json!({"op": "set_name", "node_id": "card_title", "name": "Card title"}),
+    );
+    // Only the name changes: the id and every other field are kept.
+    let mut expected = next(&project);
+    node_mut(&mut expected, "card_title").name = Some("Card title".to_owned());
+    assert_eq!(named, expected);
+    assert_eq!(named.revision, project.revision + 1);
+    let node_after = node(&named, "card_title");
+    assert_eq!(node_after.id, "card_title");
+    assert_eq!(
+        Node {
+            name: None,
+            ..node_after.clone()
+        },
+        *node(&project, "card_title")
+    );
+
+    // Another name replaces it.
+    let renamed = applied(
+        &named,
+        json!({"op": "set_name", "node_id": "card_title", "name": "Bar 1 fill"}),
+    );
+    let mut expected = next(&named);
+    node_mut(&mut expected, "card_title").name = Some("Bar 1 fill".to_owned());
+    assert_eq!(renamed, expected);
+
+    // `null` clears it, giving back the original node.
+    let cleared = applied(
+        &renamed,
+        json!({"op": "set_name", "node_id": "card_title", "name": null}),
+    );
+    let mut expected = next(&renamed);
+    node_mut(&mut expected, "card_title").name = None;
+    assert_eq!(cleared, expected);
+    assert_eq!(node(&cleared, "card_title"), node(&project, "card_title"));
+    assert_eq!(cleared.revision, project.revision + 3);
+}
+
+#[test]
+fn set_name_to_the_current_name_still_applies() {
+    let project = sample();
+    let named = applied(
+        &project,
+        json!({"op": "set_name", "node_id": "badge", "name": "Badge"}),
+    );
+    let again = applied(
+        &named,
+        json!({"op": "set_name", "node_id": "badge", "name": "Badge"}),
+    );
+    assert_eq!(again, next(&named));
+    // Clearing a node that has no name also applies.
+    let cleared = applied(
+        &project,
+        json!({"op": "set_name", "node_id": "background", "name": null}),
+    );
+    assert_eq!(cleared, next(&project));
+}
+
+#[test]
+fn set_name_accepts_names_any_node_may_have() {
+    let project = sample();
+    let longest = "n".repeat(MAX_NAME_LENGTH);
+    for name in [
+        "Bar 1 fill",
+        "Titel \u{e4}\u{f6}\u{fc} \u{c81c}\u{baa9}",
+        "card_box",
+        longest.as_str(),
+    ] {
+        let edited = applied(
+            &project,
+            json!({"op": "set_name", "node_id": "inner_box", "name": name}),
+        );
+        assert_eq!(node(&edited, "inner_box").name.as_deref(), Some(name));
+    }
+    // Two nodes may share a name.
+    let first = applied(
+        &project,
+        json!({"op": "set_name", "node_id": "badge", "name": "Shared"}),
+    );
+    let both = applied(
+        &first,
+        json!({"op": "set_name", "node_id": "arrow", "name": "Shared"}),
+    );
+    assert_eq!(node(&both, "arrow").name, node(&both, "badge").name);
+}
+
+#[test]
+fn set_name_rejects_an_unknown_node() {
+    let project = sample();
+    let errors = rejected(
+        &project,
+        json!({"op": "set_name", "node_id": "nobody", "name": "Nobody"}),
+    );
+    assert_one(&errors, ErrorCode::UnknownNode, "nobody");
+    assert_eq!(project, sample());
+}
+
+#[test]
+fn set_name_rejects_an_invalid_name() {
+    let project = sample();
+    let too_long = "n".repeat(MAX_NAME_LENGTH + 1);
+    for name in ["", "Line\nbreak", "tab\there", too_long.as_str()] {
+        let errors = rejected(
+            &project,
+            json!({"op": "set_name", "node_id": "card_title", "name": name}),
+        );
+        assert_one(&errors, ErrorCode::InvalidName, "card_title");
+        assert!(
+            errors[0].message.contains(
+                "set_name would leave the project invalid at /compositions/0/nodes/1/content/children/1/name"
+            ),
+            "{}",
+            errors[0]
+        );
+    }
+    assert_eq!(project, sample());
 }
 
 // set_property across every property family

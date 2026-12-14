@@ -22,6 +22,14 @@
 //! composition, an exact time that overflows and a non-finite result are
 //! [`EvalError`]s.
 //!
+//! [`sample_property`] reads the own value of one animatable property of one
+//! node at a composition time: the property sampled at the node's local
+//! time, never combined with any ancestor, so a node's own opacity is
+//! defined even under a fully transparent group.
+//! It walks only the chain from the composition to the node and reports a
+//! [`PropertySampleError`] when the path, the node or the property is not
+//! reached.
+//!
 //! ```
 //! use eidorythm_eval::evaluate;
 //! use eidorythm_scene::Project;
@@ -41,11 +49,13 @@ mod easing;
 mod error;
 mod evaluate;
 mod interpolate;
+mod sample;
 mod scene;
 mod timing;
 
 pub use error::EvalError;
 pub use evaluate::evaluate;
+pub use sample::{PropertySampleError, SampledValue, sample_property};
 pub use scene::{
     EvaluatedContent, EvaluatedImage, EvaluatedInstance, EvaluatedNode, EvaluatedPath,
     EvaluatedRoundedRect, EvaluatedScene, EvaluatedShape, EvaluatedStroke, EvaluatedText,

@@ -93,6 +93,89 @@ fn several_properties_are_listed_one_by_one_in_document_order() {
 }
 
 #[test]
+fn a_name_set_changed_or_cleared_is_one_entry_at_the_node_name() {
+    let path = "/compositions/0/nodes/1/content/children/0/name";
+    let unnamed = sample();
+    let mut named = unnamed.clone();
+    node_mut(&mut named, "card_box").name = Some("Card box".to_owned());
+    let mut renamed = unnamed.clone();
+    node_mut(&mut renamed, "card_box").name = Some("Bar 1 fill".to_owned());
+
+    // Set: the unnamed side is `null`.
+    assert_eq!(
+        diff(&unnamed, &named),
+        vec![changed(path, "card_box", Value::Null, json!("Card box"))]
+    );
+    // Change.
+    assert_eq!(
+        diff(&named, &renamed),
+        vec![changed(
+            path,
+            "card_box",
+            json!("Card box"),
+            json!("Bar 1 fill")
+        )]
+    );
+    // Clear.
+    assert_eq!(
+        diff(&renamed, &unnamed),
+        vec![changed(path, "card_box", json!("Bar 1 fill"), Value::Null)]
+    );
+}
+
+#[test]
+fn a_name_change_comes_before_the_other_properties_of_its_node() {
+    let before = sample();
+    let mut after = before.clone();
+    let title = node_mut(&mut after, "card_title");
+    title.name = Some("Title".to_owned());
+    title.transform.anchor = Animatable::Static(Vec2 { x: 1.0, y: 1.0 });
+    title.opacity = Animatable::Static(0.5);
+    text_mut(&mut after, "card_title").text = "New".to_owned();
+    let changes = diff(&before, &after);
+    let paths: Vec<&str> = changes.iter().map(|change| change.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/compositions/0/nodes/1/content/children/1/name",
+            "/compositions/0/nodes/1/content/children/1/transform/anchor",
+            "/compositions/0/nodes/1/content/children/1/opacity",
+            "/compositions/0/nodes/1/content/children/1/content/text",
+        ]
+    );
+    assert_eq!(
+        changes[0],
+        changed(
+            "/compositions/0/nodes/1/content/children/1/name",
+            "card_title",
+            Value::Null,
+            json!("Title"),
+        )
+    );
+}
+
+#[test]
+fn a_set_name_edit_diffs_as_the_revision_and_the_name() {
+    let before = sample();
+    let after = applied(
+        &before,
+        json!({"op": "set_name", "node_id": "inner_box", "name": "Inner box"}),
+    );
+    assert_eq!(
+        diff(&before, &after),
+        vec![
+            revision(0, 1),
+            changed(
+                "/compositions/1/nodes/0/name",
+                "inner_box",
+                Value::Null,
+                json!("Inner box"),
+            ),
+        ]
+    );
+}
+
+#[test]
 fn an_added_node_is_one_entry_with_the_whole_node() {
     let before = sample();
     let mut after = before.clone();

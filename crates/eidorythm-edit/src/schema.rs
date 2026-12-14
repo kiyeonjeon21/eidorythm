@@ -14,9 +14,10 @@ use crate::batch::EditBatch;
 /// alternative selected by its `op` member, and a node given to
 /// `create_node` is described by the project format's own definitions.
 /// Optional members (`base_revision` and the optional members of some
-/// operations) are not required. The `value` of `set_property` and the
-/// keyframe operations is any JSON value in the schema, since its type
-/// depends on the property; it is checked when the batch is applied.
+/// operations) are not required; the `name` of `set_name` is required but
+/// may be `null`. The `value` of `set_property` and the keyframe operations
+/// is any JSON value in the schema, since its type depends on the property;
+/// it is checked when the batch is applied.
 pub fn edit_json_schema() -> Value {
     SchemaSettings::draft2020_12()
         .for_serialize()

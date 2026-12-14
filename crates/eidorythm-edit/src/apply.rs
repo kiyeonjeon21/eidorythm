@@ -1,10 +1,10 @@
 //! Applying edit batches to projects.
 
-use eidorythm_scene::{Diagnostic, ErrorCode, Node, NodeContent, Project, validate};
+use eidorythm_scene::{Diagnostic, ErrorCode, Node, NodeContent, Project, PropertyName, validate};
 
 use crate::batch::EditBatch;
 use crate::operation::EditOperation;
-use crate::property::{PropertyName, slot, with_article};
+use crate::property::{slot, with_article};
 
 /// Applies a batch to a project, returning the edited project.
 ///
@@ -142,7 +142,8 @@ fn subject(operation: &EditOperation) -> Option<&str> {
         | EditOperation::RemoveKeyframe { node_id, .. }
         | EditOperation::ReorderLayer { node_id, .. }
         | EditOperation::UpdateText { node_id, .. }
-        | EditOperation::ModifyTimeRange { node_id, .. } => Some(node_id),
+        | EditOperation::ModifyTimeRange { node_id, .. }
+        | EditOperation::SetName { node_id, .. } => Some(node_id),
         EditOperation::ReplaceAsset {
             asset_id, node_id, ..
         } => Some(node_id.as_deref().unwrap_or(asset_id)),
@@ -318,6 +319,12 @@ fn apply_operation(project: &mut Project, operation: &EditOperation) -> Result<(
             }
             Ok(())
         }
+        EditOperation::SetName { node_id, name } => {
+            let location = find(project, node_id)?;
+            let node = node_mut(project, &location)?;
+            node.name.clone_from(name);
+            Ok(())
+        }
     }
 }
 
@@ -374,7 +381,7 @@ fn replace_asset(
 /// Where a node is: its composition and the index path from the
 /// composition's top-level nodes through group children.
 #[derive(Clone, Debug)]
-struct Location {
+pub(crate) struct Location {
     composition: usize,
     /// Never empty: the last index is the node's position among its
     /// siblings, the ones before it lead through its ancestor groups.
@@ -436,7 +443,7 @@ impl Parent {
 }
 
 /// The location of the node with the id `id`, if there is one.
-fn locate(project: &Project, id: &str) -> Option<Location> {
+pub(crate) fn locate(project: &Project, id: &str) -> Option<Location> {
     fn search(nodes: &[Node], id: &str, indices: &mut Vec<usize>) -> bool {
         for (index, node) in nodes.iter().enumerate() {
             indices.push(index);
@@ -529,7 +536,7 @@ fn node_mut<'a>(project: &'a mut Project, location: &Location) -> Result<&'a mut
         .ok_or_else(|| lost("a node"))
 }
 
-fn node_ref<'a>(project: &'a Project, location: &Location) -> Result<&'a Node, Failure> {
+pub(crate) fn node_ref<'a>(project: &'a Project, location: &Location) -> Result<&'a Node, Failure> {
     let (position, parents) = location.split()?;
     let mut nodes = &project
         .compositions

@@ -12,10 +12,19 @@
 //!   [`EditOperation`]s atomically, raising the project `revision` by one,
 //!   and return the [`Change`]s; [`load_edits`] reads a batch from a JSON
 //!   file. The edit types come from `eidorythm-edit`.
+//! - [`node_properties`] and [`properties_of`] list every property of a node
+//!   that an edit operation addresses, as [`PropertyEntry`]s with the
+//!   operations that accept it, whether it can be keyframed, its
+//!   [`ValueType`] and its current value. A listed [`PropertyName`] is
+//!   exactly one that `set_property` accepts on that node.
 //! - [`load_project`] reads and validates a `.eido` file,
 //!   [`project_to_string`] writes the canonical text and [`save_project`]
 //!   writes it to a file.
-//! - [`evaluate`] evaluates a composition at an exact time.
+//! - [`evaluate`] evaluates a composition at an exact time, and
+//!   [`sample_property`] reads the own value of one animatable property of
+//!   one node at an exact time: the property sampled at the node's local
+//!   time, never combined with any ancestor, as a [`SampledValue`] that
+//!   `insert_keyframe` takes back.
 //! - [`Backend::select`] checks the canvas size and then picks the backend
 //!   once, from a [`BackendChoice`]: the GPU, the CPU, or `auto` (the GPU when
 //!   one is usable, the CPU otherwise). The GPU backend needs the `gpu` cargo
@@ -27,8 +36,10 @@
 //!   a PNG sequence or an MP4. Underneath, [`plan_export`] checks an export
 //!   and works out its frames with exact rational arithmetic;
 //!   [`export_png_sequence`] and [`export_mp4`] render them one at a time,
-//!   keeping one frame in memory. MP4 encoding runs the `ffmpeg` program
-//!   [`find_ffmpeg`] finds on `PATH`.
+//!   keeping one frame in memory, and call a progress callback after each
+//!   frame whose [`ControlFlow::Break`](std::ops::ControlFlow::Break) result
+//!   cancels the export ([`ErrorCode::Cancelled`]) and removes what it wrote.
+//!   MP4 encoding runs the `ffmpeg` program [`find_ffmpeg`] finds on `PATH`.
 //! - [`run_benchmark`] measures a project and an edit batch phase by phase:
 //!   initialization, evaluation, CPU rendering, PNG and MP4 encoding and
 //!   incremental edits, and a small GPU sample only when asked.
@@ -66,6 +77,31 @@
 //! assert_eq!(backend.info().name, "vello_cpu");
 //! # Ok::<(), eidorythm_sdk::Diagnostic>(())
 //! ```
+//!
+//! The property catalogue lists what can be edited on a node, under the
+//! names the edit operations accept:
+//!
+//! ```
+//! use eidorythm_sdk::{NodeField, Project, PropertyKey, PropertyName, properties_of};
+//!
+//! let project = Project::starter();
+//! let entries = properties_of(&project, "title")?;
+//! for entry in &entries {
+//!     println!("{} {:?} {}", entry.key.as_str(), entry.value_type, entry.value);
+//! }
+//! let opacity = entries
+//!     .iter()
+//!     .find(|entry| entry.key == PropertyKey::Property(PropertyName::Opacity))
+//!     .ok_or("no opacity")?;
+//! assert!(opacity.animatable);
+//! assert!(opacity.operations.contains(&"insert_keyframe"));
+//! let text = entries
+//!     .iter()
+//!     .find(|entry| entry.key == PropertyKey::Field(NodeField::ContentText))
+//!     .ok_or("no text")?;
+//! assert_eq!(text.operations, ["update_text"]);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -93,10 +129,11 @@ pub use benchmark::{
 pub use builder::{IntoAnimatable, NodeBuilder, ProjectBuilder, animate, rgb, rgba, size, vec2};
 pub use doctor::{Environment, FfmpegInfo, GpuAdapter, GpuStatus, describe_environment};
 pub use eidorythm_edit::{
-    Change, ChangeKind, EditBatch, EditHistory, EditOperation, PropertyName, apply_batch,
-    batch_to_string, diff, edit_json_schema, edit_json_schema_string, parse_batch,
+    Change, ChangeKind, EditBatch, EditHistory, EditOperation, NodeField, PropertyEntry,
+    PropertyKey, PropertyName, ValueType, apply_batch, batch_to_string, diff, edit_json_schema,
+    edit_json_schema_string, node_properties, parse_batch, properties_of,
 };
-pub use eidorythm_eval::EvaluatedScene;
+pub use eidorythm_eval::{EvaluatedScene, SampledValue};
 pub use eidorythm_render::{BackendInfo, BackendKind, MAX_DIMENSION, MAX_PIXELS, RgbaImage};
 pub use eidorythm_scene::{
     Animatable, Asset, AssetKind, Clip, Color, Composition, Diagnostic, Easing, ErrorCode,
@@ -112,4 +149,4 @@ pub use ffmpeg::{Ffmpeg, ffmpeg_not_found, find_ffmpeg, find_ffmpeg_in};
 pub use frame::{render_frame, render_frame_at, write_png_file};
 pub use inspect::{NodeInfo, composition_ids, find_node, list_nodes, modify_node};
 pub use patch::{apply_edits, apply_patch_str, load_edits};
-pub use project::{evaluate, load_project, project_to_string, save_project};
+pub use project::{evaluate, load_project, project_to_string, sample_property, save_project};

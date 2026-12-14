@@ -8,6 +8,8 @@ use eidorythm_scene::{Diagnostic, ErrorCode, Node, NodeContent, Project, validat
 pub struct NodeInfo<'a> {
     /// The id of the node.
     pub id: &'a str,
+    /// The human-readable name of the node, or `None` when it has none.
+    pub name: Option<&'a str>,
     /// The kind of the node as written in the `kind` member, such as `rect`
     /// or `group`.
     pub kind: &'static str,
@@ -141,6 +143,7 @@ fn collect<'a>(
     for node in nodes {
         list.push(NodeInfo {
             id: &node.id,
+            name: node.name.as_deref(),
             kind: node.content.kind(),
             composition,
             parent,

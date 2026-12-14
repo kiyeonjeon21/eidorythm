@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use crate::error::{Diagnostic, ErrorCode};
 use crate::limits::{
-    MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NESTING_DEPTH, MAX_NODES,
-    MAX_TOTAL_NESTING_DEPTH,
+    MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NAME_LENGTH, MAX_NESTING_DEPTH,
+    MAX_NODES, MAX_TOTAL_NESTING_DEPTH,
 };
 use crate::model::{
     Animatable, AssetKind, Clip, Color, Composition, CompositionRef, Easing, FORMAT_VERSION,
@@ -19,6 +19,9 @@ use crate::model::{
 ///
 /// - ids are non-empty; node ids are unique across the project, composition
 ///   ids among compositions and asset ids among assets;
+/// - a node's optional name, when present, is non-empty, has no control
+///   characters and is at most [`MAX_NAME_LENGTH`] characters long; names
+///   need not be unique;
 /// - `image` nodes name an existing image asset, `text` nodes a font asset or
 ///   `null`, and `composition` nodes an existing composition, without any
 ///   composition ending up inside itself;
@@ -303,6 +306,9 @@ impl<'a> Validator<'a> {
         let mut node_ids = core::mem::take(&mut self.node_ids);
         self.id(path, &node.id, "node", &mut node_ids);
         self.node_ids = node_ids;
+        if let Some(name) = &node.name {
+            self.name(&format!("{path}/name"), name);
+        }
 
         self.transform(&format!("{path}/transform"), &node.transform);
         self.animatable(&format!("{path}/opacity"), &node.opacity, |v, p, x| {
@@ -349,6 +355,23 @@ impl<'a> Validator<'a> {
             &format!("{path}/content"),
             &node.content,
         );
+    }
+
+    /// Reports a node name that is empty, contains a control character or is
+    /// longer than [`MAX_NAME_LENGTH`] characters, once even if several of
+    /// these hold.
+    fn name(&mut self, path: &str, name: &str) {
+        let length = name.chars().count();
+        let message = if name.is_empty() {
+            "a node name must not be empty; leave the member out for no name".to_owned()
+        } else if name.chars().any(char::is_control) {
+            "a node name must not contain control characters".to_owned()
+        } else if length > MAX_NAME_LENGTH {
+            format!("a node name may be at most {MAX_NAME_LENGTH} characters long, not {length}")
+        } else {
+            return;
+        };
+        self.report(ErrorCode::InvalidName, path, message);
     }
 
     fn content(
@@ -946,6 +969,77 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    fn named(id: &str, name: &str) -> Node {
+        Node {
+            name: Some(name.to_owned()),
+            ..rect(id)
+        }
+    }
+
+    #[test]
+    fn invalid_names_are_reported_once_at_the_name() {
+        let too_long = "n".repeat(MAX_NAME_LENGTH + 1);
+        for name in ["", "Bar\n1", "tab\there", "\u{7f}", too_long.as_str()] {
+            assert_eq!(
+                found(&project(vec![named("a", name)])),
+                one(
+                    ErrorCode::InvalidName,
+                    "/compositions/0/nodes/0/name",
+                    Some("a")
+                ),
+                "name {name:?}"
+            );
+        }
+        // An empty name that also has no id still gets exactly one
+        // `invalid_name`, without a node id.
+        let both = found(&project(vec![named("", "")]));
+        assert_eq!(
+            both,
+            [
+                (
+                    ErrorCode::EmptyId,
+                    "/compositions/0/nodes/0".to_owned(),
+                    None
+                ),
+                (
+                    ErrorCode::InvalidName,
+                    "/compositions/0/nodes/0/name".to_owned(),
+                    None
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn invalid_names_of_nested_nodes_point_at_the_nested_name() {
+        let p = project(vec![group("g", vec![rect("a"), named("b", "")])]);
+        assert_eq!(
+            found(&p),
+            one(
+                ErrorCode::InvalidName,
+                "/compositions/0/nodes/0/content/children/1/name",
+                Some("b")
+            )
+        );
+    }
+
+    #[test]
+    fn valid_names_need_not_be_unique_and_may_equal_an_id() {
+        let at_limit = "n".repeat(MAX_NAME_LENGTH);
+        let wide_at_limit = "\u{d55c}".repeat(MAX_NAME_LENGTH);
+        let p = project(vec![
+            rect("unnamed"),
+            named("a", &at_limit),
+            named("b", &wide_at_limit),
+            named("c", "Bar 1 fill"),
+            named("d", "Bar 1 fill"),
+            named("e", "Titel \u{fc}ber alles \u{d55c}\u{ae00}"),
+            named("f", "a"),
+            named("g", "g"),
+        ]);
+        assert_eq!(found(&p), []);
     }
 
     #[test]

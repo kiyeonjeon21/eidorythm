@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::fmt::Display;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
@@ -176,6 +177,9 @@ struct CompositionSummary {
 #[derive(Debug, Serialize)]
 struct NodeSummary {
     id: String,
+    /// The node's human-readable name; left out when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     kind: &'static str,
 }
 
@@ -207,10 +211,21 @@ impl Output for Inspection {
                 count(composition.node_count, "node"),
             )?;
             for node in &composition.nodes {
-                writeln!(out, "  {} {}", node.kind, node.id)?;
+                write!(out, "  {} {}", node.kind, node.id)?;
+                write_name(out, node.name.as_deref())?;
+                writeln!(out)?;
             }
         }
         writeln!(out, "nodes {}", self.node_count)
+    }
+}
+
+/// Writes a node's name, if it has one, after a space as a JSON string, so
+/// that spaces and quotes in it stay unambiguous; writes nothing otherwise.
+fn write_name(out: &mut dyn Write, name: Option<&str>) -> io::Result<()> {
+    match name {
+        Some(name) => write!(out, " {}", serde_json::Value::from(name)),
+        None => Ok(()),
     }
 }
 
@@ -259,6 +274,7 @@ fn collect_nodes(nodes: &[Node], out: &mut Vec<NodeSummary>) {
     for node in nodes {
         out.push(NodeSummary {
             id: node.id.clone(),
+            name: node.name.clone(),
             kind: node.content.kind(),
         });
         if let NodeContent::Group(group) = &node.content {
@@ -307,7 +323,8 @@ impl Output for Evaluation {
 }
 
 /// Writes one evaluated node as one line, indented by its depth: kind, id,
-/// visibility, opacity, world transform and the kind-specific values.
+/// name if it has one, visibility, opacity, world transform and the
+/// kind-specific values.
 fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result<()> {
     let kind = match &node.content {
         EvaluatedContent::Group => "group",
@@ -320,6 +337,7 @@ fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result
         EvaluatedContent::Composition(_) => "composition",
     };
     write!(out, "{}{kind} {}", "  ".repeat(node.depth), node.id)?;
+    write_name(out, node.name.as_deref())?;
     if !node.instance_path.is_empty() {
         write!(out, " (in {})", node.instance_path.join("/"))?;
     }
@@ -713,6 +731,7 @@ pub fn render(
             let _ = err.flush();
             line_open.set(true);
         }
+        ControlFlow::Continue(())
     };
     let exported = match &ffmpeg {
         Some(ffmpeg) => export_mp4(
@@ -1252,6 +1271,9 @@ struct TreeComposition {
 #[derive(Debug, Serialize)]
 struct TreeNode {
     id: String,
+    /// The node's human-readable name; left out when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     kind: &'static str,
     /// For a `composition` node, the id of the composition it shows.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1275,6 +1297,7 @@ fn write_tree_nodes(out: &mut dyn Write, nodes: &[TreeNode], depth: usize) -> io
     let indent = "  ".repeat(depth);
     for node in nodes {
         write!(out, "{indent}{} {}", node.kind, node.id)?;
+        write_name(out, node.name.as_deref())?;
         if let Some(target) = &node.composition {
             write!(out, " -> {target}")?;
         }
@@ -1305,6 +1328,7 @@ fn tree_nodes(nodes: &[Node]) -> Vec<TreeNode> {
         .iter()
         .map(|node| TreeNode {
             id: node.id.clone(),
+            name: node.name.clone(),
             kind: node.content.kind(),
             composition: match &node.content {
                 NodeContent::Composition(reference) => Some(reference.composition.clone()),

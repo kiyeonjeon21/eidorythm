@@ -155,6 +155,44 @@ fn unknown_members_fail_the_schema() {
     assert!(!validator.is_valid(&missing));
 }
 
+#[test]
+fn schema_has_an_optional_string_name_on_nodes() {
+    let schema = json_schema();
+    let node = &schema["$defs"]["Node"];
+    assert_eq!(node["properties"]["name"]["type"], "string", "{node:#}");
+    let required: Vec<&str> = node["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    assert!(!required.contains(&"name"), "{node:#}");
+    assert!(required.contains(&"id"), "{node:#}");
+    assert!(required.contains(&"clip"), "{node:#}");
+    assert_eq!(node["additionalProperties"], false, "{node:#}");
+
+    let validator = validator();
+    let text = to_canonical_string(&Project::starter()).unwrap();
+    let base: Value = serde_json::from_str(&text).unwrap();
+    assert_valid(&validator, "unnamed starter", &base);
+    let with = |name: Value| {
+        let mut document = base.clone();
+        document["compositions"][0]["nodes"][1]["name"] = name;
+        document
+    };
+    let named = with(Value::from("Bar 1 fill"));
+    assert_valid(&validator, "named starter", &named);
+    assert!(eidorythm_scene::load_str(&named.to_string()).is_ok());
+    for invalid in [Value::Null, Value::from(1), Value::Bool(true)] {
+        let document = with(invalid.clone());
+        assert!(!validator.is_valid(&document), "{invalid}");
+        assert!(
+            eidorythm_scene::load_str(&document.to_string()).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
 /// Every object schema forbids members it does not list.
 #[test]
 fn every_object_schema_forbids_additional_properties() {

@@ -30,7 +30,7 @@ Each item below is `implemented` unless marked otherwise; the code and tests beh
 - A backend-independent draw list rendered offscreen by a CPU backend on `vello_cpu` and, behind the `gpu` cargo feature, a GPU backend on Vello and wgpu ([RENDERING.md](RENDERING.md)).
   The GPU backend has been measured on one machine only (Apple M5, Metal), so on other GPUs and platforms it is `experimental`.
 - Export of single PNG frames, PNG sequences, and H.264 MP4 video through an `ffmpeg` program installed by the user ([ADR 0003](adr/0003-mp4-export-through-ffmpeg.md)).
-- Structured editing: eleven typed operations addressed by stable id, atomic batches, project revisions with conflict detection, in-memory undo and redo, and a structured diff ([EDITING_MODEL.md](EDITING_MODEL.md)).
+- Structured editing: twelve typed operations addressed by stable id, atomic batches, project revisions with conflict detection, in-memory undo and redo, and a structured diff ([EDITING_MODEL.md](EDITING_MODEL.md)).
 - A Rust SDK to build, inspect, edit, save and render projects, and the `eidorythm` command-line tool with `init`, `validate`, `inspect`, `tree`, `patch`, `diff`, `frame`, `render`, `benchmark`, `doctor` and `schema`, each with a JSON output for tools and agents.
 - A ten second, 1920 by 1080 flagship project, `examples/flagship.eido`, and five SDK demos (A to E): code to motion, direct editing, data to motion, native headless rendering and variations.
 - Phase-by-phase benchmarks on the CPU, `eidorythm benchmark` and `cargo bench`, with one recorded run ([ADR 0005](adr/0005-benchmark-methodology.md)).

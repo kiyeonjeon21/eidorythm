@@ -20,6 +20,10 @@
 //!   the types, for tools and agents that write edits.
 //! - [`diff`] lists the structured differences between two projects, with
 //!   nodes, assets and compositions matched by id.
+//! - [`node_properties`] and [`properties_of`] list every property of a node
+//!   that an edit operation addresses, with the operations that accept it
+//!   and its current value. A listed [`PropertyName`] is exactly one that
+//!   `set_property` accepts on that node.
 //!
 //! ```
 //! use eidorythm_edit::{EditHistory, apply_batch, parse_batch};
@@ -55,6 +59,7 @@
 
 mod apply;
 mod batch;
+mod catalogue;
 mod diff;
 mod history;
 mod operation;
@@ -63,8 +68,11 @@ mod schema;
 
 pub use apply::apply_batch;
 pub use batch::{EditBatch, batch_to_string, parse_batch};
+pub use catalogue::{
+    NodeField, PropertyEntry, PropertyKey, ValueType, node_properties, properties_of,
+};
 pub use diff::{Change, ChangeKind, diff};
+pub use eidorythm_scene::PropertyName;
 pub use history::EditHistory;
 pub use operation::EditOperation;
-pub use property::PropertyName;
 pub use schema::{edit_json_schema, edit_json_schema_string};
