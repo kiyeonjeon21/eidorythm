@@ -15,7 +15,7 @@ use eidorythm_time::Timestamp;
 use serde::Serialize;
 
 use crate::EvalError;
-use crate::evaluate::{color, find, non_negative, overflow, sample, unit};
+use crate::evaluate::{color, find, non_negative, overflow, sample, size, unit};
 use crate::timing;
 
 /// The own value of the animatable property `property` of the node
@@ -117,13 +117,7 @@ pub fn sample_property(
             })
         }
         Field::Vec2(value) => SampledValue::Vec2(sample(node, label, value, time)?),
-        Field::Size(value) => {
-            let size = sample(node, label, value, time)?;
-            SampledValue::Size(Size {
-                width: non_negative(size.width),
-                height: non_negative(size.height),
-            })
-        }
+        Field::Size(value) => SampledValue::Size(size(node, value, time)?),
         Field::Color(value) => SampledValue::Color(color(sample(node, label, value, time)?)),
     })
 }

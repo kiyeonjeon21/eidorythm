@@ -124,19 +124,9 @@ pub fn evaluate(
     composition: Option<&str>,
     time: Timestamp,
 ) -> Result<EvaluatedScene, Diagnostic> {
-    let id = match composition {
-        Some(id) => id,
-        None => match project.compositions.first() {
-            Some(first) => first.id.as_str(),
-            None => return Err(no_composition()),
-        },
-    };
-    eidorythm_eval::evaluate(project, id, time).map_err(|err| {
-        let mut diagnostic =
-            Diagnostic::new(err.code(), composition_path(project, id), err.to_string());
-        diagnostic.node_id = err.node_id().map(str::to_owned);
-        diagnostic
-    })
+    let id = composition_id(project, composition)?;
+    eidorythm_eval::evaluate(project, id, time)
+        .map_err(|err| at_composition(project, id, err.code(), err.node_id(), err.to_string()))
 }
 
 /// The own value of one property of one node at an exact time, as
@@ -203,21 +193,39 @@ pub fn sample_property(
     node_id: &str,
     property: PropertyName,
 ) -> Result<SampledValue, Diagnostic> {
-    let id = match composition {
-        Some(id) => id,
-        None => match project.compositions.first() {
-            Some(first) => first.id.as_str(),
-            None => return Err(no_composition()),
-        },
-    };
-    eidorythm_eval::sample_property(project, id, time, instance_path, node_id, property).map_err(
-        |err| {
-            let mut diagnostic =
-                Diagnostic::new(err.code(), composition_path(project, id), err.to_string());
-            diagnostic.node_id = err.node_id().map(str::to_owned);
-            diagnostic
-        },
-    )
+    let id = composition_id(project, composition)?;
+    eidorythm_eval::sample_property(project, id, time, instance_path, node_id, property)
+        .map_err(|err| at_composition(project, id, err.code(), err.node_id(), err.to_string()))
+}
+
+/// The id `composition` names, or the id of the first composition of the
+/// project.
+fn composition_id<'a>(
+    project: &'a Project,
+    composition: Option<&'a str>,
+) -> Result<&'a str, Diagnostic> {
+    match composition {
+        Some(id) => Ok(id),
+        None => project
+            .compositions
+            .first()
+            .map(|first| first.id.as_str())
+            .ok_or_else(no_composition),
+    }
+}
+
+/// The diagnostic for an error about the composition `id`, located at it
+/// when it is known and naming the node `node_id` the error is about.
+fn at_composition(
+    project: &Project,
+    id: &str,
+    code: ErrorCode,
+    node_id: Option<&str>,
+    message: String,
+) -> Diagnostic {
+    let mut diagnostic = Diagnostic::new(code, composition_path(project, id), message);
+    diagnostic.node_id = node_id.map(str::to_owned);
+    diagnostic
 }
 
 /// The composition `composition` names, or the first one of the project.

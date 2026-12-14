@@ -310,7 +310,11 @@ pub(crate) fn sample<T: Lerp>(
     }
 }
 
-fn size(node: &Node, value: &Animatable<Size>, time: Timestamp) -> Result<Size, EvalError> {
+pub(crate) fn size(
+    node: &Node,
+    value: &Animatable<Size>,
+    time: Timestamp,
+) -> Result<Size, EvalError> {
     let size = sample(node, "content/size", value, time)?;
     Ok(Size {
         width: non_negative(size.width),
