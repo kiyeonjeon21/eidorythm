@@ -381,7 +381,7 @@ fn replace_asset(
 /// Where a node is: its composition and the index path from the
 /// composition's top-level nodes through group children.
 #[derive(Clone, Debug)]
-struct Location {
+pub(crate) struct Location {
     composition: usize,
     /// Never empty: the last index is the node's position among its
     /// siblings, the ones before it lead through its ancestor groups.
@@ -443,7 +443,7 @@ impl Parent {
 }
 
 /// The location of the node with the id `id`, if there is one.
-fn locate(project: &Project, id: &str) -> Option<Location> {
+pub(crate) fn locate(project: &Project, id: &str) -> Option<Location> {
     fn search(nodes: &[Node], id: &str, indices: &mut Vec<usize>) -> bool {
         for (index, node) in nodes.iter().enumerate() {
             indices.push(index);
@@ -536,7 +536,7 @@ fn node_mut<'a>(project: &'a mut Project, location: &Location) -> Result<&'a mut
         .ok_or_else(|| lost("a node"))
 }
 
-fn node_ref<'a>(project: &'a Project, location: &Location) -> Result<&'a Node, Failure> {
+pub(crate) fn node_ref<'a>(project: &'a Project, location: &Location) -> Result<&'a Node, Failure> {
     let (position, parents) = location.split()?;
     let mut nodes = &project
         .compositions

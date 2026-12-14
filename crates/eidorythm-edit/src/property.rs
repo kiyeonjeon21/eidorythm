@@ -1,5 +1,5 @@
 //! Node properties by name, with typed access for setting values and
-//! editing keyframes.
+//! editing keyframes, and the matching read access for the catalogue.
 
 use eidorythm_scene::{
     Animatable, Clip, Color, Easing, ErrorCode, FontWeight, Keyframe, Node, NodeContent,
@@ -12,22 +12,6 @@ use serde_json::Value;
 
 use crate::apply::Failure;
 use crate::batch::{path_segments, pointer, shape_mismatch};
-
-/// A mutable reference to one property of a node, typed by the property's
-/// value type.
-pub(crate) enum Slot<'a> {
-    Vec2(&'a mut Animatable<Vec2>),
-    Number(&'a mut Animatable<f64>),
-    Size(&'a mut Animatable<Size>),
-    Color(&'a mut Animatable<Color>),
-    Fill(&'a mut Option<Animatable<Color>>),
-    Clip(&'a mut Option<Clip>),
-    Stroke(&'a mut Option<Stroke>),
-    Commands(&'a mut Vec<PathCommand>),
-    Font(&'a mut Option<String>),
-    FontWeight(&'a mut FontWeight),
-    Id(&'a mut String),
-}
 
 /// A mutable reference to an animatable property.
 pub(crate) enum Animated<'a> {
@@ -49,104 +33,216 @@ pub(crate) fn with_article(content: &NodeContent) -> String {
     format!("{article} {kind}")
 }
 
-/// The fill and stroke of a shape node, or `None` for other kinds.
-fn paint(
-    content: &mut NodeContent,
-) -> Option<(&mut Option<Animatable<Color>>, &mut Option<Stroke>)> {
-    match content {
-        NodeContent::Rect(rect) => Some((&mut rect.fill, &mut rect.stroke)),
-        NodeContent::RoundedRect(rect) => Some((&mut rect.fill, &mut rect.stroke)),
-        NodeContent::Ellipse(ellipse) => Some((&mut ellipse.fill, &mut ellipse.stroke)),
-        NodeContent::Path(path) => Some((&mut path.fill, &mut path.stroke)),
-        NodeContent::Group(_)
-        | NodeContent::Text(_)
-        | NodeContent::Image(_)
-        | NodeContent::Composition(_) => None,
-    }
+/// The property lookup, written once and expanded for `&mut Node`, which
+/// the edit operations use, and for `&Node`, which the catalogue uses, so
+/// the two cannot disagree about which node has which property.
+///
+/// One expansion defines the slot enum `$slot_type`, the helper `$paint`
+/// that finds the fill and stroke of a shape, the lookup `$slot`, and
+/// `$slot_type::animated`, which narrows a slot to its animatable value of
+/// type `$animated`. `[$($mut)?]` is `[mut]` or `[]`, and `$option` is the
+/// matching `Option` accessor, `as_mut` or `as_ref`.
+macro_rules! property_lookup {
+    (
+        $(#[$slot_doc:meta])*
+        slot_type: $slot_type:ident,
+        paint: $paint:ident,
+        slot: $slot:ident,
+        animated: $animated:ident,
+        reference: [$($mut:tt)?],
+        option: $option:ident,
+    ) => {
+        $(#[$slot_doc])*
+        pub(crate) enum $slot_type<'a> {
+            Vec2(&'a $($mut)? Animatable<Vec2>),
+            Number(&'a $($mut)? Animatable<f64>),
+            Size(&'a $($mut)? Animatable<Size>),
+            Color(&'a $($mut)? Animatable<Color>),
+            Fill(&'a $($mut)? Option<Animatable<Color>>),
+            Clip(&'a $($mut)? Option<Clip>),
+            Stroke(&'a $($mut)? Option<Stroke>),
+            Commands(&'a $($mut)? Vec<PathCommand>),
+            Font(&'a $($mut)? Option<String>),
+            FontWeight(&'a $($mut)? FontWeight),
+            Id(&'a $($mut)? String),
+        }
+
+        /// The fill and stroke of a shape node, or `None` for other kinds.
+        fn $paint(
+            content: &$($mut)? NodeContent,
+        ) -> Option<(&$($mut)? Option<Animatable<Color>>, &$($mut)? Option<Stroke>)> {
+            match content {
+                NodeContent::Rect(rect) => Some((&$($mut)? rect.fill, &$($mut)? rect.stroke)),
+                NodeContent::RoundedRect(rect) => {
+                    Some((&$($mut)? rect.fill, &$($mut)? rect.stroke))
+                }
+                NodeContent::Ellipse(ellipse) => {
+                    Some((&$($mut)? ellipse.fill, &$($mut)? ellipse.stroke))
+                }
+                NodeContent::Path(path) => Some((&$($mut)? path.fill, &$($mut)? path.stroke)),
+                NodeContent::Group(_)
+                | NodeContent::Text(_)
+                | NodeContent::Image(_)
+                | NodeContent::Composition(_) => None,
+            }
+        }
+
+        /// The property of the node, or why the node does not have it.
+        pub(crate) fn $slot(
+            node: &$($mut)? Node,
+            property: PropertyName,
+        ) -> Result<$slot_type<'_>, String> {
+            let kind = with_article(&node.content);
+            let missing = || format!("{kind} node has no property {}", property.as_str());
+            let content = &$($mut)? node.content;
+            match property {
+                PropertyName::TransformAnchor => {
+                    Ok($slot_type::Vec2(&$($mut)? node.transform.anchor))
+                }
+                PropertyName::TransformPosition => {
+                    Ok($slot_type::Vec2(&$($mut)? node.transform.position))
+                }
+                PropertyName::TransformScale => {
+                    Ok($slot_type::Vec2(&$($mut)? node.transform.scale))
+                }
+                PropertyName::TransformRotation => {
+                    Ok($slot_type::Number(&$($mut)? node.transform.rotation))
+                }
+                PropertyName::Opacity => Ok($slot_type::Number(&$($mut)? node.opacity)),
+                PropertyName::Clip => Ok($slot_type::Clip(&$($mut)? node.clip)),
+                PropertyName::ContentSize => match content {
+                    NodeContent::Rect(rect) => Ok($slot_type::Size(&$($mut)? rect.size)),
+                    NodeContent::RoundedRect(rect) => Ok($slot_type::Size(&$($mut)? rect.size)),
+                    NodeContent::Ellipse(ellipse) => {
+                        Ok($slot_type::Size(&$($mut)? ellipse.size))
+                    }
+                    NodeContent::Image(image) => Ok($slot_type::Size(&$($mut)? image.size)),
+                    NodeContent::Group(_)
+                    | NodeContent::Path(_)
+                    | NodeContent::Text(_)
+                    | NodeContent::Composition(_) => Err(missing()),
+                },
+                PropertyName::ContentCornerRadius => match content {
+                    NodeContent::RoundedRect(rect) => {
+                        Ok($slot_type::Number(&$($mut)? rect.corner_radius))
+                    }
+                    _ => Err(missing()),
+                },
+                PropertyName::ContentFill => match $paint(content) {
+                    Some((fill, _)) => Ok($slot_type::Fill(fill)),
+                    None => Err(missing()),
+                },
+                PropertyName::ContentStroke => match $paint(content) {
+                    Some((_, stroke)) => Ok($slot_type::Stroke(stroke)),
+                    None => Err(missing()),
+                },
+                PropertyName::ContentStrokeColor | PropertyName::ContentStrokeWidth => {
+                    let Some((_, stroke)) = $paint(content) else {
+                        return Err(missing());
+                    };
+                    let Some(stroke) = stroke.$option() else {
+                        return Err(format!(
+                            "the node's stroke is null, so it has no property {}; set content.stroke first",
+                            property.as_str()
+                        ));
+                    };
+                    Ok(if property == PropertyName::ContentStrokeColor {
+                        $slot_type::Color(&$($mut)? stroke.color)
+                    } else {
+                        $slot_type::Number(&$($mut)? stroke.width)
+                    })
+                }
+                PropertyName::ContentCommands => match content {
+                    NodeContent::Path(path) => Ok($slot_type::Commands(&$($mut)? path.commands)),
+                    _ => Err(missing()),
+                },
+                PropertyName::ContentFont
+                | PropertyName::ContentFontWeight
+                | PropertyName::ContentFontSize
+                | PropertyName::ContentLetterSpacing
+                | PropertyName::ContentColor => {
+                    let NodeContent::Text(text) = content else {
+                        return Err(missing());
+                    };
+                    Ok(match property {
+                        PropertyName::ContentFont => $slot_type::Font(&$($mut)? text.font),
+                        PropertyName::ContentFontWeight => {
+                            $slot_type::FontWeight(&$($mut)? text.font_weight)
+                        }
+                        PropertyName::ContentFontSize => {
+                            $slot_type::Number(&$($mut)? text.font_size)
+                        }
+                        PropertyName::ContentLetterSpacing => {
+                            $slot_type::Number(&$($mut)? text.letter_spacing)
+                        }
+                        _ => $slot_type::Color(&$($mut)? text.color),
+                    })
+                }
+                PropertyName::ContentAsset => match content {
+                    NodeContent::Image(image) => Ok($slot_type::Id(&$($mut)? image.asset)),
+                    _ => Err(missing()),
+                },
+                PropertyName::ContentComposition => match content {
+                    NodeContent::Composition(reference) => {
+                        Ok($slot_type::Id(&$($mut)? reference.composition))
+                    }
+                    _ => Err(missing()),
+                },
+            }
+        }
+
+        impl<'a> $slot_type<'a> {
+            /// The property as an animatable value, or why it is not one.
+            pub(crate) fn animated(self) -> Result<$animated<'a>, String> {
+                match self {
+                    Self::Vec2(target) => Ok($animated::Vec2(target)),
+                    Self::Number(target) => Ok($animated::Number(target)),
+                    Self::Size(target) => Ok($animated::Size(target)),
+                    Self::Color(target) => Ok($animated::Color(target)),
+                    Self::Fill(Some(target)) => Ok($animated::Color(target)),
+                    Self::Fill(None) => Err(
+                        "the node's fill is null, so it has no keyframes; set content.fill first"
+                            .to_owned(),
+                    ),
+                    Self::Clip(_)
+                    | Self::Stroke(_)
+                    | Self::Commands(_)
+                    | Self::FontWeight(_)
+                    | Self::Font(_)
+                    | Self::Id(_) => Err("the property is not animatable".to_owned()),
+                }
+            }
+        }
+    };
 }
 
-/// The property of the node, or why the node does not have it.
-pub(crate) fn slot(node: &mut Node, property: PropertyName) -> Result<Slot<'_>, String> {
-    let kind = with_article(&node.content);
-    let missing = || format!("{kind} node has no property {}", property.as_str());
-    let content = &mut node.content;
-    match property {
-        PropertyName::TransformAnchor => Ok(Slot::Vec2(&mut node.transform.anchor)),
-        PropertyName::TransformPosition => Ok(Slot::Vec2(&mut node.transform.position)),
-        PropertyName::TransformScale => Ok(Slot::Vec2(&mut node.transform.scale)),
-        PropertyName::TransformRotation => Ok(Slot::Number(&mut node.transform.rotation)),
-        PropertyName::Opacity => Ok(Slot::Number(&mut node.opacity)),
-        PropertyName::Clip => Ok(Slot::Clip(&mut node.clip)),
-        PropertyName::ContentSize => match content {
-            NodeContent::Rect(rect) => Ok(Slot::Size(&mut rect.size)),
-            NodeContent::RoundedRect(rect) => Ok(Slot::Size(&mut rect.size)),
-            NodeContent::Ellipse(ellipse) => Ok(Slot::Size(&mut ellipse.size)),
-            NodeContent::Image(image) => Ok(Slot::Size(&mut image.size)),
-            NodeContent::Group(_)
-            | NodeContent::Path(_)
-            | NodeContent::Text(_)
-            | NodeContent::Composition(_) => Err(missing()),
-        },
-        PropertyName::ContentCornerRadius => match content {
-            NodeContent::RoundedRect(rect) => Ok(Slot::Number(&mut rect.corner_radius)),
-            _ => Err(missing()),
-        },
-        PropertyName::ContentFill => match paint(content) {
-            Some((fill, _)) => Ok(Slot::Fill(fill)),
-            None => Err(missing()),
-        },
-        PropertyName::ContentStroke => match paint(content) {
-            Some((_, stroke)) => Ok(Slot::Stroke(stroke)),
-            None => Err(missing()),
-        },
-        PropertyName::ContentStrokeColor | PropertyName::ContentStrokeWidth => {
-            let Some((_, stroke)) = paint(content) else {
-                return Err(missing());
-            };
-            let Some(stroke) = stroke.as_mut() else {
-                return Err(format!(
-                    "the node's stroke is null, so it has no property {}; set content.stroke first",
-                    property.as_str()
-                ));
-            };
-            Ok(if property == PropertyName::ContentStrokeColor {
-                Slot::Color(&mut stroke.color)
-            } else {
-                Slot::Number(&mut stroke.width)
-            })
-        }
-        PropertyName::ContentCommands => match content {
-            NodeContent::Path(path) => Ok(Slot::Commands(&mut path.commands)),
-            _ => Err(missing()),
-        },
-        PropertyName::ContentFont
-        | PropertyName::ContentFontWeight
-        | PropertyName::ContentFontSize
-        | PropertyName::ContentLetterSpacing
-        | PropertyName::ContentColor => {
-            let NodeContent::Text(text) = content else {
-                return Err(missing());
-            };
-            Ok(match property {
-                PropertyName::ContentFont => Slot::Font(&mut text.font),
-                PropertyName::ContentFontWeight => Slot::FontWeight(&mut text.font_weight),
-                PropertyName::ContentFontSize => Slot::Number(&mut text.font_size),
-                PropertyName::ContentLetterSpacing => Slot::Number(&mut text.letter_spacing),
-                _ => Slot::Color(&mut text.color),
-            })
-        }
-        PropertyName::ContentAsset => match content {
-            NodeContent::Image(image) => Ok(Slot::Id(&mut image.asset)),
-            _ => Err(missing()),
-        },
-        PropertyName::ContentComposition => match content {
-            NodeContent::Composition(reference) => Ok(Slot::Id(&mut reference.composition)),
-            _ => Err(missing()),
-        },
-    }
+property_lookup! {
+    /// A mutable reference to one property of a node, typed by the
+    /// property's value type.
+    slot_type: Slot,
+    paint: paint,
+    slot: slot,
+    animated: Animated,
+    reference: [mut],
+    option: as_mut,
 }
 
-impl<'a> Slot<'a> {
+property_lookup! {
+    /// A shared reference to one property of a node, typed by the property's
+    /// value type: the read twin of [`Slot`].
+    ///
+    /// Its `animated` narrows it to the slot of the animatable value itself,
+    /// one of the `Vec2`, `Number`, `Size` and `Color` variants, exactly when
+    /// [`Slot::animated`] succeeds for the same property of the same node.
+    slot_type: SlotRef,
+    paint: paint_ref,
+    slot: slot_ref,
+    animated: SlotRef,
+    reference: [],
+    option: as_ref,
+}
+
+impl Slot<'_> {
     /// Replaces the property's whole value with `value` read as the
     /// property's type.
     pub(crate) fn set(self, value: &Value) -> Result<(), String> {
@@ -164,27 +260,6 @@ impl<'a> Slot<'a> {
             Self::Id(target) => *target = typed(value)?,
         }
         Ok(())
-    }
-
-    /// The property as an animatable value, or why it is not one.
-    pub(crate) fn animated(self) -> Result<Animated<'a>, String> {
-        match self {
-            Self::Vec2(target) => Ok(Animated::Vec2(target)),
-            Self::Number(target) => Ok(Animated::Number(target)),
-            Self::Size(target) => Ok(Animated::Size(target)),
-            Self::Color(target) => Ok(Animated::Color(target)),
-            Self::Fill(Some(target)) => Ok(Animated::Color(target)),
-            Self::Fill(None) => Err(
-                "the node's fill is null, so it has no keyframes; set content.fill first"
-                    .to_owned(),
-            ),
-            Self::Clip(_)
-            | Self::Stroke(_)
-            | Self::Commands(_)
-            | Self::FontWeight(_)
-            | Self::Font(_)
-            | Self::Id(_) => Err("the property is not animatable".to_owned()),
-        }
     }
 }
 
