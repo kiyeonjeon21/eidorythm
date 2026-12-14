@@ -57,3 +57,10 @@ pub const MAX_CANVAS_PIXELS: u64 = 16_777_216;
 /// the limit. Exceeding it is reported as
 /// [`crate::ErrorCode::LimitFrameCount`].
 pub const MAX_FRAMES: u64 = 216_000;
+
+/// The longest a node's optional name may be, in Unicode scalar values
+/// (Rust `char`s).
+///
+/// A longer name is reported as [`crate::ErrorCode::InvalidName`] at the
+/// node's `name` member.
+pub const MAX_NAME_LENGTH: usize = 256;

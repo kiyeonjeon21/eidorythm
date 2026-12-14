@@ -72,6 +72,9 @@ pub enum ErrorCode {
     LimitCanvasSize,
     /// A composition has more frames than [`crate::MAX_FRAMES`].
     LimitFrameCount,
+    /// A node's name is empty, contains a control character or is longer
+    /// than [`crate::MAX_NAME_LENGTH`] characters.
+    InvalidName,
     /// Evaluation was asked for a composition id that does not exist.
     UnknownComposition,
     /// Evaluation was asked for a time outside the composition's range
@@ -158,6 +161,7 @@ impl ErrorCode {
         Self::LimitNodeCount,
         Self::LimitCanvasSize,
         Self::LimitFrameCount,
+        Self::InvalidName,
         Self::UnknownComposition,
         Self::TimeOutOfRange,
         Self::TimeOverflow,
@@ -207,6 +211,7 @@ impl ErrorCode {
             Self::LimitNodeCount => "limit_node_count",
             Self::LimitCanvasSize => "limit_canvas_size",
             Self::LimitFrameCount => "limit_frame_count",
+            Self::InvalidName => "invalid_name",
             Self::UnknownComposition => "unknown_composition",
             Self::TimeOutOfRange => "time_out_of_range",
             Self::TimeOverflow => "time_overflow",
@@ -330,6 +335,7 @@ mod tests {
             | ErrorCode::LimitNodeCount
             | ErrorCode::LimitCanvasSize
             | ErrorCode::LimitFrameCount
+            | ErrorCode::InvalidName
             | ErrorCode::UnknownComposition
             | ErrorCode::TimeOutOfRange
             | ErrorCode::TimeOverflow
@@ -353,7 +359,7 @@ mod tests {
             | ErrorCode::NothingToUndo
             | ErrorCode::NothingToRedo => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 44);
+        assert_eq!(ErrorCode::ALL.len(), 45);
     }
 
     #[test]

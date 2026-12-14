@@ -35,7 +35,8 @@ impl std::error::Error for SaveError {}
 /// Writes a project in canonical form.
 ///
 /// The canonical form is `serde_json`'s pretty printing (two-space indent)
-/// of the data model, members in declaration order, every member present,
+/// of the data model, members in declaration order, every member present
+/// except a node's `name`, which is left out when the node has none,
 /// followed by one newline. Floats are written in their shortest form that
 /// reads back to the same value, so saving a loaded canonical document
 /// reproduces it byte for byte.

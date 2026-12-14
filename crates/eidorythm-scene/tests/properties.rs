@@ -6,9 +6,10 @@ use std::sync::LazyLock;
 
 use eidorythm_scene::{
     Animatable, Asset, AssetKind, Clip, Color, Composition, CompositionRef, Easing, Ellipse,
-    ErrorCode, FORMAT_VERSION, FontWeight, Group, Image, Keyframe, Node, NodeContent, Path,
-    PathCommand, Project, Rect, Repeat, RoundedRect, Size, Stroke, Text, TimeInterval, Transform,
-    Vec2, json_schema, load_and_validate, load_str, to_canonical_string, validate,
+    ErrorCode, FORMAT_VERSION, FontWeight, Group, Image, Keyframe, MAX_NAME_LENGTH, Node,
+    NodeContent, Path, PathCommand, Project, Rect, Repeat, RoundedRect, Size, Stroke, Text,
+    TimeInterval, Transform, Vec2, json_schema, load_and_validate, load_str, to_canonical_string,
+    validate,
 };
 use eidorythm_time::{Duration, FrameRate, Rational, Timestamp};
 use proptest::collection::vec;
@@ -89,6 +90,17 @@ fn frame_rate() -> impl Strategy<Value = FrameRate> {
 
 fn text() -> impl Strategy<Value = String> + Clone {
     any::<String>()
+}
+
+/// Node names: any text, which is often invalid (control characters), plus
+/// a good share of empty, readable and limit-length names.
+fn name() -> impl Strategy<Value = String> + Clone {
+    prop_oneof![
+        any::<String>(),
+        Just(String::new()),
+        "[A-Za-z0-9 \u{e9}\u{d55c}]{1,16}",
+        (MAX_NAME_LENGTH..=MAX_NAME_LENGTH + 1).prop_map(|length| "n".repeat(length)),
+    ]
 }
 
 fn vec2(g: Gen) -> impl Strategy<Value = Vec2> + Clone {
@@ -239,7 +251,7 @@ fn node_with(g: Gen, content: impl Strategy<Value = NodeContent>) -> impl Strate
     let repeat = (duration(), any::<u32>()).prop_map(|(period, count)| Repeat { period, count });
     let interval = (timestamp(), timestamp()).prop_map(|(start, end)| TimeInterval { start, end });
     (
-        (g.id)(),
+        ((g.id)(), option::of(name())),
         transform,
         animatable(g, (g.number)()),
         option::of(clip),
@@ -249,15 +261,18 @@ fn node_with(g: Gen, content: impl Strategy<Value = NodeContent>) -> impl Strate
         content,
     )
         .prop_map(
-            |(id, transform, opacity, clip, time_offset, repeat, visibility, content)| Node {
-                id,
-                transform,
-                opacity,
-                clip,
-                time_offset,
-                repeat,
-                visibility,
-                content,
+            |((id, name), transform, opacity, clip, time_offset, repeat, visibility, content)| {
+                Node {
+                    id,
+                    name,
+                    transform,
+                    opacity,
+                    clip,
+                    time_offset,
+                    repeat,
+                    visibility,
+                    content,
+                }
             },
         )
 }
@@ -405,6 +420,27 @@ fn schema_validator() -> &'static jsonschema::Validator {
     static VALIDATOR: LazyLock<jsonschema::Validator> =
         LazyLock::new(|| jsonschema::validator_for(&json_schema()).unwrap());
     &VALIDATOR
+}
+
+#[test]
+fn the_node_generator_yields_named_and_unnamed_nodes() {
+    use proptest::strategy::ValueTree;
+    use proptest::test_runner::TestRunner;
+
+    let mut runner = TestRunner::deterministic();
+    let (mut named, mut unnamed) = (0, 0);
+    for _ in 0..64 {
+        let node = node_with(SAVABLE, leaf_content(SAVABLE))
+            .new_tree(&mut runner)
+            .unwrap()
+            .current();
+        if node.name.is_some() {
+            named += 1;
+        } else {
+            unnamed += 1;
+        }
+    }
+    assert!(named > 0 && unnamed > 0, "{named} named, {unnamed} unnamed");
 }
 
 proptest! {

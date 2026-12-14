@@ -165,3 +165,60 @@ fn semibold_and_letter_spacing_round_trip_to_identical_bytes() {
     assert_eq!(loaded, project);
     assert_eq!(to_canonical_string(&loaded).unwrap(), saved);
 }
+
+#[test]
+fn a_named_node_round_trips_with_the_name_after_the_id() {
+    let starter = to_canonical_string(&Project::starter()).unwrap();
+    let input = starter.replacen(
+        "\"id\": \"title\",\n",
+        "\"id\": \"title\",\n          \"name\": \"Bar 1 fill \\u00fc\",\n",
+        1,
+    );
+    assert_ne!(input, starter, "the starter has a node `title`");
+
+    let project = load_str(&input).unwrap();
+    let title = project.compositions[0]
+        .nodes
+        .iter()
+        .find(|node| node.id == "title")
+        .unwrap();
+    assert_eq!(title.name.as_deref(), Some("Bar 1 fill \u{fc}"));
+    assert!(
+        project.compositions[0]
+            .nodes
+            .iter()
+            .filter(|node| node.id != "title")
+            .all(|node| node.name.is_none())
+    );
+
+    let saved = to_canonical_string(&project).unwrap();
+    assert!(
+        saved.contains("\"id\": \"title\",\n          \"name\": \"Bar 1 fill \u{fc}\",\n          \"transform\": "),
+        "{saved}"
+    );
+    assert_eq!(saved.matches("\"name\"").count(), 1, "{saved}");
+    let reloaded = load_str(&saved).unwrap();
+    assert_eq!(reloaded, project);
+    assert_eq!(to_canonical_string(&reloaded).unwrap(), saved);
+}
+
+#[test]
+fn unnamed_nodes_are_saved_without_a_name_member() {
+    let starter = Project::starter();
+    assert!(
+        starter.compositions[0]
+            .nodes
+            .iter()
+            .all(|node| node.name.is_none())
+    );
+    let saved = to_canonical_string(&starter).unwrap();
+    assert!(!saved.contains("\"name\""), "{saved}");
+
+    let mut named = starter;
+    named.compositions[0].nodes[0].name = Some("Background".to_owned());
+    let saved = to_canonical_string(&named).unwrap();
+    assert_eq!(saved.matches("\"name\"").count(), 1, "{saved}");
+    named.compositions[0].nodes[0].name = None;
+    let saved = to_canonical_string(&named).unwrap();
+    assert!(!saved.contains("\"name\""), "{saved}");
+}

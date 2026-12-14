@@ -7,10 +7,10 @@
 //! - [`load_str`] reads a document strictly, rejecting unknown versions,
 //!   unknown members, wrong shapes and oversized or overly deep input with
 //!   structured [`Diagnostic`]s that carry a JSON Pointer.
-//! - [`validate`] checks the rules beyond structure (unique ids, resolvable
-//!   references, no composition cycles, sorted keyframes, value ranges, safe
-//!   asset paths and the resource limits such as [`MAX_NODES`]), reporting
-//!   every problem at once; [`load_and_validate`] does both steps.
+//! - [`validate`] checks the rules beyond structure (unique ids, valid node
+//!   names, resolvable references, no composition cycles, sorted keyframes,
+//!   value ranges, safe asset paths and the resource limits such as
+//!   [`MAX_NODES`]), reporting every problem at once; [`load_and_validate`] does both steps.
 //! - [`to_canonical_string`] writes the one canonical form of a project, so
 //!   loading and saving a canonical document reproduces it byte for byte.
 //! - [`json_schema`] is the JSON Schema of the format, generated from the
@@ -43,8 +43,8 @@ mod validate;
 
 pub use error::{Diagnostic, ErrorCode};
 pub use limits::{
-    MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NESTING_DEPTH, MAX_NODES,
-    MAX_TOTAL_NESTING_DEPTH,
+    MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS, MAX_FRAMES, MAX_NAME_LENGTH, MAX_NESTING_DEPTH,
+    MAX_NODES, MAX_TOTAL_NESTING_DEPTH,
 };
 pub use load::{MAX_INPUT_BYTES, MAX_JSON_DEPTH, load_str};
 pub use model::{

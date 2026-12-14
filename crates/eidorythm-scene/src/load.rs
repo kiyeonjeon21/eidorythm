@@ -28,7 +28,9 @@ pub const MAX_JSON_DEPTH: usize = 120;
 /// 3. the input must be well-formed JSON;
 /// 4. the top level must be an object whose `version` is [`FORMAT_VERSION`],
 ///    so a document from another version yields only that one error;
-/// 5. the document must match the data model exactly, with no unknown members;
+/// 5. the document must match the data model exactly, with no unknown members
+///    and every member present except a node's optional `name`, which may be
+///    missing but is a string when present;
 /// 6. every value must be written in its documented form: an object as an
 ///    object, never as a positional array, and a variant without data such as
 ///    `"linear"` as a string, never as `{"linear": null}`.
@@ -403,6 +405,7 @@ fn pointer(segments: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::NodeContent;
 
     fn errors(input: &str) -> Vec<Diagnostic> {
         load_str(input).unwrap_err()
@@ -660,6 +663,50 @@ mod tests {
         assert_eq!(error.code, ErrorCode::InvalidStructure);
         assert_eq!(error.path, "/compositions/0/nodes/0");
         assert!(error.message.contains("clip"), "{}", error.message);
+    }
+
+    #[test]
+    fn node_name_is_optional_and_a_string() {
+        let project = load_str(&document("", "", "")).unwrap();
+        assert_eq!(project.compositions[0].nodes[0].name, None);
+
+        let input = document("", "", r#", "name": "Inner \u00fc""#).replacen(
+            r#""id": "outer","#,
+            r#""id": "outer", "name": "Outer","#,
+            1,
+        );
+        let project = load_str(&input).unwrap();
+        let outer = &project.compositions[0].nodes[0];
+        assert_eq!(outer.name.as_deref(), Some("Outer"));
+        let NodeContent::Group(group) = &outer.content else {
+            panic!("the outer node is a group");
+        };
+        assert_eq!(group.children[0].name.as_deref(), Some("Inner \u{fc}"));
+    }
+
+    #[test]
+    fn node_name_that_is_not_a_string_is_invalid_structure() {
+        for value in ["null", "1", "true", "[]", r#"{"text": "a"}"#] {
+            let input = document("", "", "").replacen(
+                r#""id": "outer","#,
+                &format!(r#""id": "outer", "name": {value},"#),
+                1,
+            );
+            let error = only_error(&input);
+            assert_eq!(error.code, ErrorCode::InvalidStructure, "{value}");
+            assert_eq!(error.path, "/compositions/0/nodes/0/name", "{value}");
+            assert_eq!(error.node_id.as_deref(), Some("outer"), "{value}");
+
+            // A node nested in a group's children goes through the content
+            // re-read and still gets the exact path.
+            let error = only_error(&document("", "", &format!(r#", "name": {value}"#)));
+            assert_eq!(error.code, ErrorCode::InvalidStructure, "{value}");
+            assert_eq!(
+                error.path, "/compositions/0/nodes/0/content/children/0/name",
+                "{value}"
+            );
+            assert_eq!(error.node_id.as_deref(), Some("inner"), "{value}");
+        }
     }
 
     #[test]
