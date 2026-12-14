@@ -37,6 +37,7 @@ mod error;
 mod limits;
 mod load;
 mod model;
+mod property;
 mod save;
 mod schema;
 mod starter;
@@ -53,6 +54,7 @@ pub use model::{
     FORMAT_VERSION, FontWeight, Group, Image, Keyframe, Node, NodeContent, Path, PathCommand,
     Project, Rect, Repeat, RoundedRect, Size, Stroke, Text, TimeInterval, Transform, Vec2,
 };
+pub use property::PropertyName;
 pub use save::{SaveError, to_canonical_string};
 pub use schema::{json_schema, json_schema_string};
 pub use validate::validate;

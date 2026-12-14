@@ -1,10 +1,10 @@
 //! Applying edit batches to projects.
 
-use eidorythm_scene::{Diagnostic, ErrorCode, Node, NodeContent, Project, validate};
+use eidorythm_scene::{Diagnostic, ErrorCode, Node, NodeContent, Project, PropertyName, validate};
 
 use crate::batch::EditBatch;
 use crate::operation::EditOperation;
-use crate::property::{PropertyName, slot, with_article};
+use crate::property::{slot, with_article};
 
 /// Applies a batch to a project, returning the edited project.
 ///

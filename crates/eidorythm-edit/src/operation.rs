@@ -1,12 +1,10 @@
 //! The twelve edit operations.
 
-use eidorythm_scene::{AssetKind, Easing, Node, Repeat, TimeInterval};
+use eidorythm_scene::{AssetKind, Easing, Node, PropertyName, Repeat, TimeInterval};
 use eidorythm_time::{Duration, Timestamp};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-
-use crate::property::PropertyName;
 
 /// One structured change to a project.
 ///

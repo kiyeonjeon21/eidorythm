@@ -13,7 +13,9 @@ use serde::Serialize;
 /// seven from rendering an evaluated scene to an image or exporting frames to a
 /// video (the `eidorythm` command-line tool and the `eidorythm-sdk` crate),
 /// and the last eleven from applying structured edits to a project (crate
-/// `eidorythm-edit`).
+/// `eidorythm-edit`). [`ErrorCode::UnknownNode`] and
+/// [`ErrorCode::UnknownProperty`] also come from the property catalogue of
+/// `eidorythm-edit` and the property sampler of `eidorythm-eval`.
 ///
 /// Codes serialize as `snake_case` strings, the same text [`ErrorCode::as_str`]
 /// returns.
@@ -112,11 +114,14 @@ pub enum ErrorCode {
     /// An edits document is not a valid edit batch: it is not the expected
     /// JSON shape, names an unknown operation or has an unknown member.
     InvalidEdit,
-    /// An edit names a node id that does not exist in the project.
+    /// An edit, a property catalogue lookup or a property sample names a node
+    /// id, or an instance path, that is not reached in the project.
     UnknownNode,
     /// An edit names an asset id that does not exist in the project.
     UnknownAsset,
-    /// An edit names a property the target node does not have.
+    /// An edit or a property sample names a property the target node does
+    /// not have, that is not animatable where keyframes are needed, or whose
+    /// value is null.
     UnknownProperty,
     /// An edit names a keyframe time that the target property has no
     /// keyframe at, or a property that is not keyframed.

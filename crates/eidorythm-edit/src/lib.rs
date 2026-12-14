@@ -64,7 +64,7 @@ mod schema;
 pub use apply::apply_batch;
 pub use batch::{EditBatch, batch_to_string, parse_batch};
 pub use diff::{Change, ChangeKind, diff};
+pub use eidorythm_scene::PropertyName;
 pub use history::EditHistory;
 pub use operation::EditOperation;
-pub use property::PropertyName;
 pub use schema::{edit_json_schema, edit_json_schema_string};
