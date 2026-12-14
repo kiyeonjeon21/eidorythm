@@ -148,6 +148,7 @@ Editing works on the stored project before evaluation, so an edited project goes
 - [ADR 0003](docs/adr/0003-mp4-export-through-ffmpeg.md): MP4 export through an `ffmpeg` process.
 - [ADR 0004](docs/adr/0004-structured-editing-model.md): the structured editing model.
 - [ADR 0005](docs/adr/0005-benchmark-methodology.md): the benchmark methodology.
+- [ADR 0006](docs/adr/0006-property-catalogue-and-own-values.md): a per-node property catalogue and own values at a time, proposed for review and not implemented.
 
 ## Performance
 
@@ -237,7 +238,7 @@ What Eidorythm does not do today:
 - [docs/TEMPORAL_MODEL.md](docs/TEMPORAL_MODEL.md): exact time and evaluation.
 - [docs/RENDERING.md](docs/RENDERING.md): how frames are rendered and exported, and the conventions every backend follows.
 - [docs/EDITING_MODEL.md](docs/EDITING_MODEL.md): the edit operations, revisions, undo, redo and diff.
-- [docs/adr/](docs/adr/): the architecture decision records, 0001 to 0005.
+- [docs/adr/](docs/adr/): the architecture decision records, 0001 to 0006.
 - [docs/research/competitive-landscape.md](docs/research/competitive-landscape.md): the survey of neighboring systems.
 - [docs/benchmarks/README.md](docs/benchmarks/README.md): the recorded benchmark run.
 
