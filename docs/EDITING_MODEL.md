@@ -330,6 +330,7 @@ For an animatable property, `set_property` takes the whole `{"static": ..}` or `
 `content.stroke.color` and `content.stroke.width` exist only while the stroke is not `null`; `set_property` on `content.stroke` sets the whole stroke first.
 The text of a `text` node is changed with `update_text`, the time members of a node with `modify_time_range` and its name with `set_name`; they are not property names.
 A name that is not in this table is rejected with `invalid_edit` when the batch is read.
+The names a given node has are listed by its property catalogue, `node_properties` and `properties_of` (see [Library use](#library-use)).
 
 ## Keyframes
 
@@ -600,8 +601,20 @@ Nothing is cached between an edit and the next render, so the figure is the cost
 In Rust the same model is available from `eidorythm-edit`, and through `eidorythm-sdk`, which re-exports its types:
 
 - `EditOperation`, `EditBatch` (`EditBatch::new`, `EditBatch::with_base_revision`) and `PropertyName` are the typed operations.
+  `PropertyName` is defined in `eidorythm-scene`, so the evaluator can name properties too, and `eidorythm-edit` and the SDK re-export it.
 - `parse_batch` reads the JSON form and `batch_to_string` writes it; a batch read back is equal to the one written.
 - `apply_batch(&project, &batch)` returns the edited project or the diagnostics, and never changes its input.
 - `EditHistory` adds undo and redo.
 - `diff(&before, &after)` returns the `Change` list.
+- `node_properties(&node)` and `properties_of(&project, id)` return the property catalogue of one node: one `PropertyEntry` for every property an operation addresses on it, with its current value.
+  The `key` of an entry is a `PropertyKey`, written as one string: a `PropertyName` of the table under [Property names](#property-names), or a `NodeField`, which is `name` (edited by `set_name`), `content.text` (by `update_text`, on `text` nodes only), or `time_offset`, `visibility` or `repeat` (by `modify_time_range`).
+  The `PropertyName` entries come first, in `PropertyName::ALL` order, followed by the `NodeField` entries in `NodeField::ALL` order.
+  A `PropertyName` is listed exactly when `set_property` on that node accepts it, because the listing and the edits resolve properties through one lookup; an unlisted name is `unknown_property`.
+  `operations` names the operations that accept the key now: `set_property`, followed by `set_keyframe`, `insert_keyframe` and `remove_keyframe` when `animatable` is true, or the one operation of a `NodeField`.
+  `nullable` says whether `null` is an accepted value, `value_type` names the type of one value, such as `vec2`, `color` or `duration`, and `value` is the current value in the JSON form it has in a `.eido` document, `null` for an absent optional value such as a missing name.
+  `content.fill` that is `null` is listed with `animatable` false and `operations` `["set_property"]`, and while `content.stroke` is `null`, `content.stroke.color` and `content.stroke.width` are not listed.
+  `properties_of` finds the node in any composition at any depth and fails with `unknown_node` when no node has the id.
+- In the SDK, `sample_property` reads the own value of one animatable property of a node at a composition time, by the same `PropertyName`, in the JSON form `insert_keyframe` takes, so a value read can be written back as a keyframe (see [REFERENCE.md](REFERENCE.md#building-projects-in-code)).
+  The own value is the property at the node's local time, after time offsets, repetition and easing, and is never combined with an ancestor, so it is defined under an ancestor of opacity 0.
+  There `unknown_node` means that the node id or an element of the exact instance path is not reached, and `unknown_property` that the node has no animatable, non-`null` value under the name; `unknown_composition` and `time_out_of_range` come from the evaluated composition.
 - In the SDK, `apply_edits(&mut project, &batch)` and `apply_patch_str(&mut project, json)` apply a batch in place and return the changes, and `modify_node(&mut project, id, ..)` changes one node directly by its id, keeping the change only when the project stays valid and leaving the revision as it is.

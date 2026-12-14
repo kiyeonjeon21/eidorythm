@@ -1,27 +1,27 @@
 # ADR 0006: Property catalogue and own values at a time
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context
 
-The structured editing model of [ADR 0004](0004-structured-editing-model.md) addresses node properties by the closed set of dotted names `PropertyName` in `crates/eidorythm-edit/src/property.rs`.
-Which of those names a given node accepts is decided by the crate-private function `slot` in the same file, which maps a `&mut Node` and a `PropertyName` to the field it edits, or to the reason the node does not have it.
-A caller cannot ask for that answer.
-An application using the SDK that wants to show or edit the properties of a node has to copy the table inside `slot` into its own code, and the copy drifts when the format grows.
+The structured editing model of [ADR 0004](0004-structured-editing-model.md) addresses node properties by the closed set of dotted names `PropertyName`, which was defined in `crates/eidorythm-edit/src/property.rs` before this decision.
+Which of those names a given node accepts was decided by the crate-private function `slot` in the same file, which maps a `&mut Node` and a `PropertyName` to the field it edits, or to the reason the node does not have it.
+A caller could not ask for that answer.
+An application using the SDK that wanted to show or edit the properties of a node had to copy the table inside `slot` into its own code, and the copy drifts when the format grows.
 
 The evaluator has a different gap.
 `evaluate` in `crates/eidorythm-eval/src/evaluate.rs` reports, for each `EvaluatedNode`, the resolved values of the node's own transform and content, but `EvaluatedNode::opacity` is the node's own opacity multiplied by the opacity of every ancestor (`parent.opacity * own_opacity` in `Walk::node`).
-A caller that wants the node's own opacity at a time, for example to insert a keyframe with the value it shows, cannot recover it: dividing by the ancestors' opacity is inexact in floating point and undefined when an ancestor's opacity is 0.
-The value the private function `sample` computes for the node is never exposed on its own.
+A caller that wanted the node's own opacity at a time, for example to insert a keyframe with the value it shows, could not recover it: dividing by the ancestors' opacity is inexact in floating point and undefined when an ancestor's opacity is 0.
+The value the private function `sample` computes for the node was never exposed on its own.
 
-This document proposes two additions for review before any code is written:
+This document records two additions:
 
 - (a) a per-node property catalogue that lists every property of one node that an edit operation addresses, with the name to edit it by, whether it can be keyframed, the type of its values and its current value in `.eido` JSON form;
 - (b) a way to read the own value of one property of one node at a composition time.
 
-Nothing proposed here exists yet.
-Items marked as proposed are designs for review; the existing items they build on are cited with their paths.
+Both additions are implemented as described below, with answer A to each of the six questions recorded under [Decisions](#decisions).
+The existing items they build on are cited with their paths.
 
 ## Decision
 
@@ -29,7 +29,7 @@ Items marked as proposed are designs for review; the existing items they build o
 
 #### Signatures
 
-The catalogue lives in `eidorythm-edit`, in a new module `crates/eidorythm-edit/src/catalogue.rs`.
+The catalogue lives in `eidorythm-edit`, in the module `crates/eidorythm-edit/src/catalogue.rs`.
 Function bodies are omitted.
 
 ```rust
@@ -230,7 +230,7 @@ Derived from `slot` and its helper `paint` in `crates/eidorythm-edit/src/propert
 #### Text, timing and the node name
 
 None of these is a `PropertyName`, so `EditOperation::SetProperty` cannot address them.
-The proposal includes them as `NodeField` keys rather than leaving them out:
+They are included as `NodeField` keys rather than left out:
 
 - Text is included as `NodeField::ContentText`, key `content.text`, on `text` nodes only, edited by `EditOperation::UpdateText` (`update_text`), whose `text` member takes the entry's `value`.
 - Timing is included as three entries, because `EditOperation::ModifyTimeRange` (`modify_time_range`) edits three members, each optional on its own: `time_offset` (`NodeField::TimeOffset`), `visibility` (`NodeField::Visibility`) and `repeat` (`NodeField::Repeat`), each written as the member of the same name in a `.eido` document.
@@ -238,17 +238,17 @@ The proposal includes them as `NodeField` keys rather than leaving them out:
 
 Including them gives a caller one list of everything it can edit on a node.
 The keys are the names `diff` already reports at the same granularity: its documentation in `crates/eidorythm-edit/src/diff.rs` names `name`, `time_offset`, `repeat`, `visibility` and `content.text` beside the `PropertyName` names, so a catalogue key and a reported change use one vocabulary.
-Leaving them out is kept as an open question.
+Leaving them out was alternative B of decision 1 and was rejected.
 
 #### Owning crate and SDK re-export
 
 Part (a) is owned by `eidorythm-edit`.
-It owns `PropertyName`, the lookup `slot` and the operation names of `EditOperation::name`, and depends only on `eidorythm-scene` (for `Node`, `Project`, `Diagnostic` and `ErrorCode`), `eidorythm-time`, `serde` and `serde_json`, all of which it already depends on.
+It owns the lookup `slot`, the operation names of `EditOperation::name` and the re-export of `PropertyName`, and depends only on `eidorythm-scene` (for `Node`, `Project`, `Diagnostic`, `ErrorCode` and `PropertyName`), `eidorythm-time`, `serde` and `serde_json`, all of which it already depended on.
 `eidorythm-eval` cannot own it: it does not depend on `eidorythm-edit` and has no `serde_json` dependency.
 `eidorythm-scene` cannot own it: it knows no edit operations.
 `eidorythm-sdk` could only own it by making `slot` and `Slot` public, which would expose mutable access paths that the edit model keeps behind validated batches.
 
-`crates/eidorythm-edit/src/lib.rs` gains `pub use catalogue::{NodeField, PropertyEntry, PropertyKey, ValueType, node_properties, properties_of};`, and the `eidorythm_edit` re-export in `crates/eidorythm-sdk/src/lib.rs` becomes, as `rustfmt` formats it:
+`crates/eidorythm-edit/src/lib.rs` exports `pub use catalogue::{NodeField, PropertyEntry, PropertyKey, ValueType, node_properties, properties_of};`, and the `eidorythm_edit` re-export in `crates/eidorythm-sdk/src/lib.rs` is, as `rustfmt` formats it:
 
 ```rust
 pub use eidorythm_edit::{
@@ -264,13 +264,13 @@ The names a catalogue lists must be exactly the names the edit operations accept
 This is guaranteed by structure and checked by a test.
 
 - Entries are keyed by `PropertyName` itself, not by a string, so a listed name cannot be spelled differently from an accepted one.
-- `node_properties` decides whether to list a `PropertyName` with a new crate-private read lookup `slot_ref(node: &Node, property: PropertyName) -> Result<SlotRef<'_>, String>`, where `SlotRef` mirrors `Slot` variant for variant with shared references.
+- `node_properties` decides whether to list a `PropertyName` with the crate-private read lookup `slot_ref(node: &Node, property: PropertyName) -> Result<SlotRef<'_>, String>`, where `SlotRef` mirrors `Slot` variant for variant with shared references.
 - `slot` and `slot_ref`, and `paint` with its shared twin, are both expanded from one crate-private macro, `property_lookup!`, that holds the match arms once and is instantiated with `&mut` and with `&`.
   The `&Node` read path and the `&mut Node` path of `SetProperty` therefore cannot drift: a new arm, a changed node kind or a changed `null` rule appears in both or in neither.
 - `animatable` is computed by the read twin of `Slot::animated`, generated the same way, so it is true exactly when `SetKeyframe`, `InsertKeyframe` and `RemoveKeyframe` get past property resolution.
 - Copying `Node` and calling `slot` on the copy was considered and rejected: it shares the lookup without a macro, but copying a `group` node copies its whole subtree.
 
-A new test, `every_listed_property_round_trips_through_its_operations` in a new file `crates/eidorythm-edit/tests/catalogue.rs`, enforces the equality on a fixture with one node of every kind, plus a shape whose `content.fill` is `null` and one whose `content.stroke` is `null`:
+The test `every_listed_property_round_trips_through_its_operations` in `crates/eidorythm-edit/tests/catalogue.rs` enforces the equality on a fixture with one node of every kind, plus a shape whose `content.fill` is `null` and one whose `content.stroke` is `null`:
 
 1. For every entry, applying its whole-value operation with the entry's `value` (`set_property`, `update_text`, `modify_time_range` with only that member, or `set_name`) is accepted and `diff` against the input reports only `/revision`.
 2. For every entry with `animatable` true, `insert_keyframe` at a time the property has no keyframe at is accepted.
@@ -303,11 +303,12 @@ The second is an own-opacity field on `EvaluatedNode`.
 - Con: it is not addressed by `PropertyName`, so a caller maps names to members by hand, the drift part (a) removes.
 - Con: reading one value needs a whole-scene evaluation.
 
-Recommendation: add the public sampler `sample_property`, because it is additive, is addressed by the same `PropertyName` as the catalogue and the keyframe operations, and covers every animatable property rather than opacity alone; the own-opacity field is not added and stays an alternative in the open questions.
+Decision: the public sampler `sample_property` is added, because it is additive, is addressed by the same `PropertyName` as the catalogue and the keyframe operations, and covers every animatable property rather than opacity alone.
+The own-opacity field is not added; it was alternative B of decision 3 and was rejected.
 
 #### Signatures
 
-The sampler lives in `eidorythm-eval`, in a new module `crates/eidorythm-eval/src/sample.rs`, and the SDK wraps it in `crates/eidorythm-sdk/src/project.rs` next to `evaluate`.
+The sampler lives in `eidorythm-eval`, in the module `crates/eidorythm-eval/src/sample.rs`, and the SDK wraps it in `crates/eidorythm-sdk/src/project.rs` next to `evaluate`.
 Function bodies are omitted.
 
 ```rust
@@ -425,8 +426,8 @@ pub fn sample_property(
 ) -> Result<SampledValue, Diagnostic>;
 ```
 
-`crates/eidorythm-eval/src/lib.rs` gains `pub use sample::{PropertySampleError, SampledValue, sample_property};`.
-The SDK carries these two re-export lines, replacing the current ones:
+`crates/eidorythm-eval/src/lib.rs` exports `pub use sample::{PropertySampleError, SampledValue, sample_property};`.
+The SDK carries these two re-export lines:
 
 ```rust
 pub use eidorythm_eval::{EvaluatedScene, SampledValue};
@@ -437,27 +438,28 @@ The SDK does not re-export `PropertySampleError`, as it does not re-export `Eval
 
 #### Naming the property from `eidorythm-eval`
 
-`eidorythm-eval` depends only on `eidorythm-scene` and `eidorythm-time`, so it cannot name `PropertyName`, which lives in `eidorythm-edit`.
-The proposal resolves this by moving `PropertyName`, with `PropertyName::ALL`, `PropertyName::as_str` and `PropertyName::is_animatable`, down to a new module `crates/eidorythm-scene/src/property.rs`.
+`eidorythm-eval` depends only on `eidorythm-scene` and `eidorythm-time`, so it could not name `PropertyName` while that lived in `eidorythm-edit`.
+`PropertyName`, with `PropertyName::ALL`, `PropertyName::as_str` and `PropertyName::is_animatable`, is therefore moved down to the module `crates/eidorythm-scene/src/property.rs`.
 
-- `eidorythm-scene` exports it, and `crates/eidorythm-edit/src/lib.rs` replaces `pub use property::PropertyName;` with `pub use eidorythm_scene::PropertyName;`, so `eidorythm_edit::PropertyName` and `eidorythm_sdk::PropertyName` keep their paths and the SDK re-export line above is unchanged for it.
+- `eidorythm-scene` exports it, and `crates/eidorythm-edit/src/lib.rs` re-exports it with `pub use eidorythm_scene::PropertyName;` in place of its former `pub use property::PropertyName;`, so `eidorythm_edit::PropertyName` and `eidorythm_sdk::PropertyName` keep their paths and the SDK re-export line above is unchanged for it.
 - `eidorythm-scene` already depends on `serde` and `schemars`, so the derives move with the type and no dependency is added.
 - `slot`, `Slot`, `Animated` and `typed` stay in `crates/eidorythm-edit/src/property.rs`.
-- The doc comment of `PropertyName` links to `crate::EditOperation` today; in `eidorythm-scene` those links become plain text.
+- The doc comment of `PropertyName` linked to `crate::EditOperation` in `eidorythm-edit`; in `eidorythm-scene` those links are plain text.
 
-The alternative, an `eidorythm-eval` function taking the dotted `&str` name that the SDK wraps with a `PropertyName`-typed function, is not recommended: it gives the evaluator a second table of names to keep in step, and a stringly-typed public parameter.
-It is kept as an open question.
+The alternative, an `eidorythm-eval` function taking the dotted `&str` name that the SDK wraps with a `PropertyName`-typed function, was rejected: it gives the evaluator a second table of names to keep in step, and a stringly-typed public parameter.
+It was alternative B of decision 4.
 
-Inside `eidorythm-eval`, the sampler resolves the `Animatable` of a node through one private function over `PropertyName`, and samples and limits it with the same private `sample`, `unit`, `non_negative` and `color` that `content` and `Walk::node` use, made `pub(crate)`.
+Inside `eidorythm-eval`, the sampler resolves the `Animatable` of a node through one private function over `PropertyName`, and samples and limits it with the same `sample`, `unit`, `non_negative` and `color` that `content` and `Walk::node` use, which are `pub(crate)` for this.
 It walks only the chain from the composition to the node: it finds each ancestor by id, computes each local time with `timing::local_time`, and checks `MAX_TOTAL_NESTING_DEPTH`, dangling references and composition cycles as `Walk::node` and `Walk::instance` do.
-Two new tests keep it in step:
+Two tests keep it in step:
 
-- `sampled_values_match_the_evaluated_scene` in a new file `crates/eidorythm-eval/tests/sample.rs` checks, on scenes with groups, offsets, repetition, easing and a composition placed twice, that for every node, instance and animatable property other than `opacity`, the sampled value equals the matching member of `EvaluatedNode`, and that the sampled `opacity` equals `EvaluatedNode::opacity` where every ancestor's opacity is 1.
+- `sampled_values_match_the_evaluated_scene` in `crates/eidorythm-eval/tests/sample.rs` checks, on scenes with groups, offsets, repetition, easing and a composition placed twice, that for every node, instance and animatable property other than `opacity`, the sampled value equals the matching member of `EvaluatedNode`, and that the sampled `opacity` equals `EvaluatedNode::opacity` where every ancestor's opacity is 1.
 - `sample_property_accepts_exactly_the_animatable_entries` in `crates/eidorythm-sdk/tests/sdk.rs`, the one crate that sees both parts, checks for every node and every `PropertyName` that `sample_property` succeeds exactly when `node_properties` lists the name with `animatable` true.
 
-#### The own-opacity field, kept as an alternative
+#### The own-opacity field, a rejected alternative
 
-If the reviewer chooses the field instead of, or as well as, the sampler, it is declared in `crates/eidorythm-eval/src/scene.rs` directly after `opacity`:
+The field is not added (decision 3).
+Had it been chosen instead of, or as well as, the sampler, it would have been declared in `crates/eidorythm-eval/src/scene.rs` directly after `opacity`:
 
 ```rust
     /// The node's own opacity at its local time, from 0 to 1, before it is
@@ -469,8 +471,8 @@ If the reviewer chooses the field instead of, or as well as, the sampler, it is 
     pub own_opacity: f64,
 ```
 
-It carries no serde attribute, so it is always written, as `"own_opacity"` directly after `"opacity"`.
-It is owned by `eidorythm-eval` and reaches the SDK through the existing `EvaluatedScene` re-export, so no `pub use` line changes.
+It would have carried no serde attribute, so it would always have been written, as `"own_opacity"` directly after `"opacity"`.
+It would have been owned by `eidorythm-eval` and reached the SDK through the existing `EvaluatedScene` re-export, with no `pub use` line changed.
 
 #### Definition of own value
 
@@ -487,9 +489,9 @@ With an ancestor of opacity 0 the own value is still defined and returned: a nod
 | Case | Result |
 | --- | --- |
 | Animatable property the node has, time in range | the own value |
-| Non-animatable property, such as `clip` or `content.font_weight` | `unknown_property`, as `insert_keyframe` answers for it today; the stored value is in the catalogue |
+| Non-animatable property, such as `clip` or `content.font_weight` | `unknown_property`, as `insert_keyframe` answers for it; the stored value is in the catalogue |
 | `content.fill` that is `null`, or `content.stroke.color` or `content.stroke.width` with a `null` stroke | `unknown_property`, as the keyframe operations answer |
-| Property the node kind does not have, such as `content.size` on a `text` node | `unknown_property`, the code `SetProperty` reports for it through `slot` today, not `wrong_node_kind` |
+| Property the node kind does not have, such as `content.size` on a `text` node | `unknown_property`, the code `SetProperty` reports for it through `slot`, not `wrong_node_kind` |
 | Unknown node id | `unknown_node` |
 | Unknown composition | `unknown_composition` |
 | Time below 0 or at or after the composition's duration | `time_out_of_range` |
@@ -520,7 +522,7 @@ With an ancestor of opacity 0 the own value is still defined and returned: a nod
 
 ### Error codes
 
-No new `ErrorCode` variant is proposed.
+No `ErrorCode` variant is added.
 
 | Code | `ErrorCode` variant | Status | Part | When |
 | --- | --- | --- | --- | --- |
@@ -533,8 +535,8 @@ No new `ErrorCode` variant is proposed.
 | `dangling_composition_reference`, `composition_cycle`, `empty_keyframes`, `limit_nesting_depth` | `DanglingCompositionReference`, `CompositionCycle`, `EmptyKeyframes`, `LimitNestingDepth` | existing | (b) | only for projects validation rejects, through `EvalError` |
 
 `WrongNodeKind`, `InvalidValue` and `InvalidTarget` are not used.
-A property missing on a node kind is `unknown_property` today, from `property_slot` in `crates/eidorythm-edit/src/apply.rs`, and the sampler keeps that code.
-`EvalError` has no variant for an unknown node or property, so these reach the caller through the new `PropertySampleError`, and `EvalError` itself is unchanged.
+A property missing on a node kind is `unknown_property` for edits, from `property_slot` in `crates/eidorythm-edit/src/apply.rs`, and the sampler keeps that code.
+`EvalError` has no variant for an unknown node or property, so these reach the caller through `PropertySampleError`, and `EvalError` itself is unchanged.
 
 ### Serialization
 
@@ -586,10 +588,10 @@ The outer object only groups the examples, and `value_types` shows four `ValueTy
 | `eidorythm-edit` | new `node_properties`, `properties_of`, `PropertyEntry`, `PropertyKey`, `NodeField` and `ValueType` | additive |
 | `eidorythm-eval` | new `sample_property`, `SampledValue` and `PropertySampleError`; `evaluate` and `EvalError` unchanged | additive |
 | `eidorythm-sdk` | new re-exports and the wrapper `sample_property` | additive |
-| `ErrorCode` | no new variant; the doc comments of `UnknownNode` and `UnknownProperty`, which name edits today, and the grouping paragraph of the type are widened to cover the catalogue and the sampler | additive, docs only |
-| `EvaluatedNode` and its JSON | unchanged under the recommendation | none |
-| `EvaluatedNode` with the alternative field | a new member `own_opacity` in the JSON, after `opacity`; struct literals and exhaustive patterns downstream stop compiling | breaking |
-| CLI output | no command changes under the recommendation; with the alternative field, `eidorythm inspect --time --json` gains `own_opacity` on every node | none, or additive JSON with the field |
+| `ErrorCode` | no new variant; the doc comments of `UnknownNode` and `UnknownProperty`, which named only edits before, and the grouping paragraph of the type are widened to cover the catalogue and the sampler | additive, docs only |
+| `EvaluatedNode` and its JSON | unchanged | none |
+| `EvaluatedNode` with the rejected own-opacity field | would have added a member `own_opacity` to the JSON, after `opacity`, and broken struct literals and exhaustive patterns downstream; not done | none, as the field is not added |
+| CLI output | no command changes; the rejected field would have added `own_opacity` to every node of `eidorythm inspect --time --json` | none |
 | `.eido` format and `FORMAT_VERSION` | unchanged | none |
 
 The repository has no checked-in JSON schema file: `json_schema` in `crates/eidorythm-scene/src/schema.rs` and `edit_json_schema` in `crates/eidorythm-edit/src/schema.rs` generate both schemas at run time, and the new catalogue types are not part of `EditOperation`, so they do not appear in either.
@@ -645,20 +647,28 @@ apply_edits(&mut project, &batch).map_err(|diagnostics| format!("{diagnostics:?}
 
 - An application using the SDK can build an inspector or an agent prompt from the catalogue without copying the table inside `slot`, and every name it reads is accepted by the operation the entry names.
 - A caller reads own values by the same `PropertyName` it edits with, and can turn a value it reads into a keyframe without arithmetic on accumulated values.
-- `PropertyName` moves down one crate, so the scene crate carries a name set that only the edit and eval crates interpret.
+- `PropertyName` moved down one crate, so the scene crate carries a name set that only the edit and eval crates interpret.
 - The sampler is a second, narrower walk beside `Walk::node`; shared helpers and the tests above are what keep the two equal.
 
-## Open questions
+## Decisions
+
+Each of the six questions left open for review was decided with answer A; answer B of each is the rejected alternative.
 
 1. Part (a): should text, timing and the name be catalogue entries under `NodeField` keys (A), or should the catalogue list only `PropertyName` entries and document `update_text`, `modify_time_range` and `set_name` beside it (B)?
-   Recommended default: A.
+   Decided: A, they are catalogue entries under `NodeField` keys.
+   Rejected: B, a catalogue of `PropertyName` entries alone.
 2. Part (a): while the stroke is `null`, should `content.stroke.color` and `content.stroke.width` be left out, as `slot` reports them missing (A), or listed with `value` `null` and no operations (B)?
-   Recommended default: A.
+   Decided: A, they are left out while the stroke is `null`.
+   Rejected: B, listing them with `value` `null` and no operations.
 3. Part (b): should the sampler be the only addition (A), or should `EvaluatedNode` also gain the `own_opacity` field, accepting the breaking change to the struct and its JSON (B)?
-   Recommended default: A.
+   Decided: A, the sampler is the only addition and `EvaluatedNode` is unchanged.
+   Rejected: B, the `own_opacity` field described under [The own-opacity field, a rejected alternative](#the-own-opacity-field-a-rejected-alternative).
 4. Part (b): should `PropertyName` move to `eidorythm-scene` so the evaluator takes it directly (A), or should `eidorythm-eval` take the dotted `&str` name and the SDK wrap it with a `PropertyName`-typed function (B)?
-   Recommended default: A.
+   Decided: A, `PropertyName` is defined in `eidorythm-scene` and re-exported by `eidorythm-edit` and `eidorythm-sdk`.
+   Rejected: B, a stringly-typed name in `eidorythm-eval`.
 5. Part (b): should `instance_path` always be exact (A), or should an empty path be completed by search when the node occurs exactly once in the evaluated composition (B)?
-   Recommended default: A.
+   Decided: A, the path is always exact, and an empty or short path to a nested node is `unknown_node`.
+   Rejected: B, completing the path by search.
 6. Part (b): for a non-animatable property, should the sampler answer `unknown_property` (A), or return the stored value as JSON, which would widen `SampledValue` to every value type (B)?
-   Recommended default: A.
+   Decided: A, the sampler answers `unknown_property`, and the stored value is read from the catalogue.
+   Rejected: B, widening `SampledValue` to every value type.

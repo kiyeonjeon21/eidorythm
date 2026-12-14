@@ -119,9 +119,9 @@ What is built today; each item is described in the linked document.
 - Exact rational time: frame rates such as 30 and 30000/1001, keyframes with linear, step and cubic Bezier easing, time offsets, repetition, half-open visibility intervals and nested compositions ([docs/TEMPORAL_MODEL.md](docs/TEMPORAL_MODEL.md)).
 - Rendering to PNG on the CPU backend, always available, or on the GPU backend behind the `gpu` cargo feature, with automatic or explicit backend selection ([docs/RENDERING.md](docs/RENDERING.md)).
 - Export of single frames, PNG sequences and H.264 MP4 video, one frame in memory at a time; from the SDK, an export whose progress callback returns `ControlFlow::Break` stops, removes what it wrote and fails with `cancelled` ([docs/RENDERING.md](docs/RENDERING.md#png-sequences)).
-- Structured editing: twelve typed operations, including `set_name` to set or remove a node's name, atomic batches, revisions with conflict detection, in-memory undo and redo, and a structured diff ([docs/EDITING_MODEL.md](docs/EDITING_MODEL.md)).
+- Structured editing: twelve typed operations, including `set_name` to set or remove a node's name, atomic batches, revisions with conflict detection, in-memory undo and redo, a structured diff, and a per-node property catalogue, `node_properties` and `properties_of`, that lists every property the operations address on a node with its current value, exactly under the names the operations accept ([docs/EDITING_MODEL.md](docs/EDITING_MODEL.md)).
 - The `eidorythm` command-line tool: `init`, `validate`, `inspect`, `tree`, `patch`, `diff`, `frame`, `render`, `benchmark`, `doctor` and `schema`, each with `--json` and stable error codes; `tree` and `inspect` show each node's name, if it has one, next to its id ([docs/REFERENCE.md](docs/REFERENCE.md#cli)).
-- The Rust SDK, `eidorythm-sdk`: a project builder, inspection and modification by id, edits, saving, rendering and export, with five runnable demos (A to E) ([docs/REFERENCE.md](docs/REFERENCE.md#editing-and-the-sdk)).
+- The Rust SDK, `eidorythm-sdk`: a project builder, inspection and modification by id, edits, the property catalogue (`node_properties`, `properties_of`), the own value of one animatable property of a node at an exact time, never combined with its ancestors (`sample_property`), saving, rendering and export, with five runnable demos (A to E) ([docs/REFERENCE.md](docs/REFERENCE.md#editing-and-the-sdk)).
 - Phase-by-phase measurement with `eidorythm benchmark` and Criterion benchmarks with `cargo bench`, both on the CPU by default ([Performance](#performance)).
 - Golden-image tests for every rendering primitive and CPU-versus-GPU comparison tests within a documented tolerance ([docs/REFERENCE.md](docs/REFERENCE.md#golden-tests)).
 
@@ -132,10 +132,10 @@ The workspace has seven crates, each one stage of the pipeline:
 ```text
 eidorythm-cli     the eidorythm binary: arguments, one function per command, text or JSON reports
 eidorythm-sdk     the public facade: builder, editing helpers, backend selection, export, benchmark
-eidorythm-edit    typed edit operations, atomic revisioned batches, undo and redo, diff
+eidorythm-edit    typed edit operations, atomic revisioned batches, undo and redo, diff, property catalogue
 eidorythm-render  asset loading, lowering to a draw list, the CPU and GPU renderers
-eidorythm-eval    pure evaluation of a composition at an exact time
-eidorythm-scene   the .eido data model, loading, validation, canonical saving, diagnostics
+eidorythm-eval    pure evaluation of a composition at an exact time, own property values
+eidorythm-scene   the .eido data model, property names, loading, validation, canonical saving, diagnostics
 eidorythm-time    exact rational time, frame rates and ranges
 ```
 
@@ -148,7 +148,7 @@ Editing works on the stored project before evaluation, so an edited project goes
 - [ADR 0003](docs/adr/0003-mp4-export-through-ffmpeg.md): MP4 export through an `ffmpeg` process.
 - [ADR 0004](docs/adr/0004-structured-editing-model.md): the structured editing model.
 - [ADR 0005](docs/adr/0005-benchmark-methodology.md): the benchmark methodology.
-- [ADR 0006](docs/adr/0006-property-catalogue-and-own-values.md): a per-node property catalogue and own values at a time, proposed for review and not implemented.
+- [ADR 0006](docs/adr/0006-property-catalogue-and-own-values.md): the per-node property catalogue and own property values at a time.
 
 ## Performance
 

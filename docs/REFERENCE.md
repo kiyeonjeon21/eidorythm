@@ -532,6 +532,15 @@ From there:
   Each `NodeInfo` from `list_nodes` carries the node's `id`, its `name` as an `Option<&str>`, its `kind`, `composition`, `parent` and `depth`.
 - `apply_edits` applies an `EditBatch` of typed `EditOperation`s and `apply_patch_str` applies a batch from its JSON text; both are atomic, raise the revision by one and return the changes.
 - `EditHistory` keeps in-memory undo and redo, and `diff` compares two projects.
+- `node_properties(&node)` and `properties_of(&project, id)` list every property of one node that an edit operation addresses, as `PropertyEntry` values.
+  An entry holds the `key` to edit the property by (a dotted `PropertyName`, or a `NodeField`: `name`, `content.text`, `time_offset`, `visibility` or `repeat`), the `operations` that accept it now, whether it is `animatable` and `nullable`, its `value_type` and its current `value` in the JSON form it has in a `.eido` document.
+  The `PropertyName` entries come first, in `PropertyName::ALL` order, followed by the `NodeField` entries in `NodeField::ALL` order, and a name the catalogue does not list is rejected by `set_property` with `unknown_property`.
+  `properties_of` finds the node in any composition at any depth, and returns a diagnostic with the code `unknown_node` when no node has the id.
+- `sample_property(&project, composition, time, instance_path, node_id, property)` returns the own value of one animatable property of a node at an exact composition time, as a `SampledValue` in the JSON form `insert_keyframe` takes.
+  The own value is the property at the node's local time, after the time offsets and repetition of the node and its ancestors and after keyframe easing.
+  It is never combined with an ancestor, so it is defined under an ancestor of opacity 0, and visibility is not consulted.
+  `composition` defaults to the first composition, and `instance_path` is the exact list of the `composition` node ids the node is reached through, outermost first, as `EvaluatedNode::instance_path` reports it; it is empty for a node of the composition itself and is never completed by search.
+  A failure is a diagnostic whose `node_id` names the node it is about, with the code `unknown_node` for a node id or path element that is not reached, `unknown_property` for a property the node does not have, that is not animatable or whose value is `null`, `unknown_composition` for an unknown composition, `time_out_of_range` for a time outside the composition, and otherwise the code `evaluate` would report.
 - `project_to_string` writes the canonical `.eido` text, `save_project` writes it to a file and `load_project` reads and validates one.
 - `render_frame_at` renders one frame, `write_png_file` writes it, and `render_composition` renders a whole composition to a PNG sequence or an MP4.
 - `plan_export` checks an export, and `export_png_sequence` and `export_mp4` render it, calling a progress callback with the frames done and the total after every frame, the last one included.
