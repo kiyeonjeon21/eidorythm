@@ -142,7 +142,8 @@ fn subject(operation: &EditOperation) -> Option<&str> {
         | EditOperation::RemoveKeyframe { node_id, .. }
         | EditOperation::ReorderLayer { node_id, .. }
         | EditOperation::UpdateText { node_id, .. }
-        | EditOperation::ModifyTimeRange { node_id, .. } => Some(node_id),
+        | EditOperation::ModifyTimeRange { node_id, .. }
+        | EditOperation::SetName { node_id, .. } => Some(node_id),
         EditOperation::ReplaceAsset {
             asset_id, node_id, ..
         } => Some(node_id.as_deref().unwrap_or(asset_id)),
@@ -316,6 +317,12 @@ fn apply_operation(project: &mut Project, operation: &EditOperation) -> Result<(
             if let Some(repeat) = repeat {
                 node.repeat = *repeat;
             }
+            Ok(())
+        }
+        EditOperation::SetName { node_id, name } => {
+            let location = find(project, node_id)?;
+            let node = node_mut(project, &location)?;
+            node.name.clone_from(name);
             Ok(())
         }
     }

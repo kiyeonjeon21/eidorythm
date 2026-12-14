@@ -1,4 +1,4 @@
-//! The eleven edit operations.
+//! The twelve edit operations.
 
 use eidorythm_scene::{AssetKind, Easing, Node, Repeat, TimeInterval};
 use eidorythm_time::{Duration, Timestamp};
@@ -187,6 +187,19 @@ pub enum EditOperation {
         )]
         repeat: Option<Option<Repeat>>,
     },
+    /// Sets or clears the human-readable name of a node.
+    ///
+    /// The name is separate from the node's id, which never changes. It must
+    /// pass the same checks as a name in a `.eido` document; an invalid one
+    /// is rejected with `invalid_name`.
+    SetName {
+        /// The id of the node.
+        node_id: String,
+        /// The new name, or `null` to remove the node's name. The member is
+        /// required, so a clear is always written out as `null`.
+        #[serde(deserialize_with = "Option::deserialize")]
+        name: Option<String>,
+    },
 }
 
 impl EditOperation {
@@ -205,6 +218,7 @@ impl EditOperation {
             Self::ReplaceAsset { .. } => "replace_asset",
             Self::UpdateText { .. } => "update_text",
             Self::ModifyTimeRange { .. } => "modify_time_range",
+            Self::SetName { .. } => "set_name",
         }
     }
 }

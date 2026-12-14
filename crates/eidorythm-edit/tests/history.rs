@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{canonical, op, sample};
+use common::{canonical, node, op, sample};
 use eidorythm_edit::{EditBatch, EditHistory};
 use eidorythm_scene::ErrorCode;
 use serde_json::json;
@@ -105,4 +105,50 @@ fn a_failed_apply_leaves_the_history_alone() {
     assert_eq!(history, before);
     assert_eq!(history.redo().unwrap(), &first);
     assert_eq!(history.into_project(), first);
+}
+
+#[test]
+fn undo_and_redo_restore_names_set_and_cleared_by_set_name() {
+    let set_name = |name: Option<&str>| {
+        EditBatch::new(vec![op(
+            json!({"op": "set_name", "node_id": "card_box", "name": name}),
+        )])
+    };
+    let original = sample();
+    let mut history = EditHistory::new(original.clone());
+
+    let named = history.apply(&set_name(Some("Card box"))).unwrap().clone();
+    assert_eq!(node(&named, "card_box").name.as_deref(), Some("Card box"));
+    let renamed = history
+        .apply(&set_name(Some("Bar 1 fill")))
+        .unwrap()
+        .clone();
+    let cleared = history.apply(&set_name(None)).unwrap().clone();
+    assert_eq!(node(&cleared, "card_box").name, None);
+
+    // Undo restores each previous name.
+    assert_eq!(history.undo().unwrap(), &renamed);
+    assert_eq!(
+        node(history.project(), "card_box").name.as_deref(),
+        Some("Bar 1 fill")
+    );
+    assert_eq!(history.undo().unwrap(), &named);
+    assert_eq!(
+        node(history.project(), "card_box").name.as_deref(),
+        Some("Card box")
+    );
+    assert_eq!(history.undo().unwrap(), &original);
+    assert_eq!(node(history.project(), "card_box").name, None);
+    assert_eq!(canonical(history.project()), canonical(&original));
+
+    // Redo reapplies them.
+    assert_eq!(history.redo().unwrap(), &named);
+    assert_eq!(history.redo().unwrap(), &renamed);
+    assert_eq!(
+        node(history.project(), "card_box").name.as_deref(),
+        Some("Bar 1 fill")
+    );
+    assert_eq!(history.redo().unwrap(), &cleared);
+    assert_eq!(node(history.project(), "card_box").name, None);
+    assert_eq!(history.project().revision, 3);
 }

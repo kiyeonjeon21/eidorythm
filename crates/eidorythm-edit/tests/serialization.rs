@@ -14,7 +14,7 @@ use eidorythm_scene::{
 use eidorythm_time::{Duration, Rational, Timestamp};
 use serde_json::{Value, json};
 
-const OPERATION_NAMES: [&str; 11] = [
+const OPERATION_NAMES: [&str; 12] = [
     "create_node",
     "delete_node",
     "move_node",
@@ -26,6 +26,7 @@ const OPERATION_NAMES: [&str; 11] = [
     "replace_asset",
     "update_text",
     "modify_time_range",
+    "set_name",
 ];
 
 fn third() -> Timestamp {
@@ -36,6 +37,7 @@ fn third() -> Timestamp {
 fn every_operation() -> EditBatch {
     let mut node = sample().compositions[0].nodes[1].clone();
     node.id = "copy".to_owned();
+    node.name = Some("Copied card".to_owned());
     node.clip = Some(Clip {
         origin: Vec2 { x: 0.1, y: -2.5 },
         size: Size {
@@ -112,6 +114,10 @@ fn every_operation() -> EditBatch {
                 }]),
                 repeat: Some(None),
             },
+            EditOperation::SetName {
+                node_id: "card_box".to_owned(),
+                name: Some("Bar 1 fill \u{e4}".to_owned()),
+            },
         ],
     }
 }
@@ -163,6 +169,8 @@ fn a_batch_with_every_operation_round_trips() {
     // `repeat: Some(None)` is written as `null`, and absent members are left
     // out.
     assert_eq!(value["operations"][10]["repeat"], Value::Null);
+    assert_eq!(value["operations"][0]["node"]["name"], "Copied card");
+    assert_eq!(value["operations"][11]["name"], "Bar 1 fill \u{e4}");
     assert!(value["operations"][8].get("node_id").is_none());
     assert!(value.get("base_revision").is_some());
     let without_base = EditBatch::new(batch.operations.clone());
@@ -203,6 +211,53 @@ fn optional_members_distinguish_missing_from_null() {
             count: 3
         }))
     );
+}
+
+#[test]
+fn set_name_round_trips_with_a_name_and_with_null() {
+    for (name, written) in [
+        (Some("Bar 1 fill"), json!("Bar 1 fill")),
+        (None, Value::Null),
+    ] {
+        let batch = EditBatch::new(vec![EditOperation::SetName {
+            node_id: "card_box".to_owned(),
+            name: name.map(str::to_owned),
+        }]);
+        let value = serde_json::to_value(&batch).unwrap();
+        // The member is always written, as `null` when clearing.
+        assert_eq!(
+            value["operations"][0],
+            json!({"op": "set_name", "node_id": "card_box", "name": written})
+        );
+        let text = batch_to_string(&batch).unwrap();
+        assert_eq!(parse_batch(&text).unwrap(), batch);
+        assert_eq!(batch_to_string(&parse_batch(&text).unwrap()).unwrap(), text);
+        assert_eq!(
+            parse_batch(&json!({"operations": [value["operations"][0]]}).to_string()).unwrap(),
+            batch
+        );
+    }
+}
+
+#[test]
+fn set_name_needs_its_name_member_and_nothing_else() {
+    let error = parse_error(r#"{"operations": [{"op": "set_name", "node_id": "a"}]}"#);
+    assert_eq!(error.code, ErrorCode::InvalidEdit);
+    assert!(error.path.starts_with("/operations/0"), "{error}");
+    assert!(error.message.contains("name"), "{error}");
+
+    let error = parse_error(
+        r#"{"operations": [{"op": "set_name", "node_id": "a", "name": "b", "label": "c"}]}"#,
+    );
+    assert_eq!(error.code, ErrorCode::InvalidEdit);
+    assert_eq!(error.path, "/operations/0/label");
+    assert!(error.message.contains("unknown field"), "{error}");
+
+    // Operations are buffered, so a wrong type is reported at the operation.
+    let error = parse_error(r#"{"operations": [{"op": "set_name", "node_id": "a", "name": 1}]}"#);
+    assert_eq!(error.code, ErrorCode::InvalidEdit);
+    assert_eq!(error.path, "/operations/0");
+    assert!(error.message.contains("invalid type"), "{error}");
 }
 
 #[test]
@@ -331,6 +386,11 @@ fn the_schema_is_draft_2020_12_and_names_every_operation() {
         .collect();
     assert_eq!(names, OPERATION_NAMES);
     assert_eq!(schema["required"], json!(["operations"]));
+    // A node given to `create_node` may carry a name.
+    assert_eq!(
+        schema["$defs"]["Node"]["properties"]["name"]["type"],
+        "string"
+    );
 }
 
 #[test]
@@ -346,6 +406,27 @@ fn the_schema_accepts_every_operation_and_the_committed_sample() {
     assert!(errors.is_empty(), "{errors:#?}");
     // The sample is written the way `batch_to_string` writes batches.
     assert_eq!(batch_to_string(&parse_batch(&text).unwrap()).unwrap(), text);
+}
+
+#[test]
+fn the_schema_accepts_set_name_with_a_name_or_null_only() {
+    let validator = validator();
+    for name in [json!("Bar 1 fill"), Value::Null] {
+        let instance =
+            json!({"operations": [{"op": "set_name", "node_id": "card_box", "name": name}]});
+        let errors = schema_errors(&validator, &instance);
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+    for instance in [
+        json!({"operations": [{"op": "set_name", "node_id": "card_box"}]}),
+        json!({"operations": [{"op": "set_name", "node_id": "card_box", "name": 1}]}),
+        json!({"operations": [{"op": "set_name", "node_id": "card_box", "name": "a", "label": "b"}]}),
+    ] {
+        assert!(
+            !schema_errors(&validator, &instance).is_empty(),
+            "{instance} should not match"
+        );
+    }
 }
 
 #[test]

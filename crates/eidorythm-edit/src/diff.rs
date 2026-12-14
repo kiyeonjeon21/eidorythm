@@ -72,14 +72,16 @@ pub struct Change {
 ///   the new order, so moving one layer reports one node. Assets and
 ///   compositions are reordered in the same way within their lists.
 /// - Each property that differs on a matched node is one `changed` entry, at
-///   the granularity [`crate::EditOperation::SetProperty`] and
-///   [`crate::EditOperation::ModifyTimeRange`] address: `transform.anchor`,
-///   `transform.position`, `transform.scale`, `transform.rotation`,
-///   `opacity`, `clip`, `time_offset`, `repeat`, `visibility` and the
-///   `content.*` members of the node's kind, such as `content.text`. A
-///   stroke present on both sides is compared as `content.stroke.color` and
-///   `content.stroke.width`. A node whose kind changed has one `changed`
-///   entry for its whole `content`.
+///   the granularity [`crate::EditOperation::SetName`],
+///   [`crate::EditOperation::SetProperty`] and
+///   [`crate::EditOperation::ModifyTimeRange`] address: `name`,
+///   `transform.anchor`, `transform.position`, `transform.scale`,
+///   `transform.rotation`, `opacity`, `clip`, `time_offset`, `repeat`,
+///   `visibility` and the `content.*` members of the node's kind, such as
+///   `content.text`. A `name` that one side does not have is `null` on that
+///   side. A stroke present on both sides is compared as
+///   `content.stroke.color` and `content.stroke.width`. A node whose kind
+///   changed has one `changed` entry for its whole `content`.
 /// - The `width`, `height`, `frame_rate` and `duration` of a composition
 ///   and the `kind` and `path` of an asset are compared the same way.
 ///
@@ -276,9 +278,10 @@ fn reordered(candidates: &[Option<usize>]) -> Vec<bool> {
         .collect()
 }
 
-/// The JSON Pointer suffixes of the properties every node has, in document
-/// order.
+/// The JSON Pointer suffixes of the properties every node has (or, for the
+/// optional `name`, may have), in document order.
 const NODE_PROPERTIES: &[&str] = &[
+    "/name",
     "/transform/anchor",
     "/transform/position",
     "/transform/scale",
