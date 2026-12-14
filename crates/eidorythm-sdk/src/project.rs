@@ -1,13 +1,14 @@
-//! Loading and saving project files and evaluating their compositions.
+//! Loading and saving project files, evaluating their compositions and
+//! sampling the own value of a node property.
 
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-use eidorythm_eval::EvaluatedScene;
+use eidorythm_eval::{EvaluatedScene, SampledValue};
 use eidorythm_scene::{
-    Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Project, SaveError, load_and_validate,
-    to_canonical_string, validate,
+    Composition, Diagnostic, ErrorCode, MAX_INPUT_BYTES, Project, PropertyName, SaveError,
+    load_and_validate, to_canonical_string, validate,
 };
 use eidorythm_time::Timestamp;
 
@@ -136,6 +137,87 @@ pub fn evaluate(
         diagnostic.node_id = err.node_id().map(str::to_owned);
         diagnostic
     })
+}
+
+/// The own value of one property of one node at an exact time, as
+/// [`eidorythm_eval::sample_property`] samples it.
+///
+/// `composition` defaults to the first composition of the project.
+///
+/// The own value is the node's property sampled at its local time, after the
+/// time offsets and repetition of the node and its ancestors and after
+/// keyframe easing, and is never combined with any ancestor: a node's own
+/// opacity is defined even under a fully transparent group. `instance_path`
+/// holds the ids of the `composition` nodes the node is reached through,
+/// outermost first, and is empty for a node of the composition itself. The
+/// value is written in the JSON form
+/// [`EditOperation::InsertKeyframe`](crate::EditOperation::InsertKeyframe)
+/// takes, so it can be written back as a keyframe.
+///
+/// ```
+/// use eidorythm_sdk::{
+///     EditBatch, EditOperation, Easing, Project, PropertyName, Rational, Timestamp, apply_edits,
+///     sample_property,
+/// };
+///
+/// let mut project = Project::starter();
+/// let time = Timestamp::new(Rational::new(1, 4)?);
+/// let opacity = sample_property(&project, None, time, &[], "title", PropertyName::Opacity)?;
+/// assert_eq!(serde_json::to_value(opacity)?, serde_json::json!(0.25));
+/// let position =
+///     sample_property(&project, None, time, &[], "title", PropertyName::TransformPosition)?;
+/// assert_eq!(
+///     serde_json::to_value(position)?,
+///     serde_json::json!({"x": 160.0, "y": 460.0}),
+/// );
+/// let batch = EditBatch {
+///     base_revision: Some(project.revision),
+///     operations: vec![EditOperation::InsertKeyframe {
+///         node_id: "title".to_owned(),
+///         property: PropertyName::Opacity,
+///         time,
+///         value: serde_json::to_value(opacity)?,
+///         easing: Easing::Linear,
+///     }],
+/// };
+/// apply_edits(&mut project, &batch).map_err(|diagnostics| format!("{diagnostics:?}"))?;
+/// assert_eq!(project.revision, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns a [`Diagnostic`] with the code of the sampling error, located at
+/// the composition when it is known and naming the node it is about:
+/// [`ErrorCode::UnknownComposition`] when the project has no composition (or
+/// none with the given id), [`ErrorCode::TimeOutOfRange`] for a time outside
+/// the composition, [`ErrorCode::UnknownNode`] when the instance path or the
+/// node id is not reached, [`ErrorCode::UnknownProperty`] when the node has
+/// no animatable value under `property`, and otherwise the code
+/// [`evaluate`] would report.
+pub fn sample_property(
+    project: &Project,
+    composition: Option<&str>,
+    time: Timestamp,
+    instance_path: &[String],
+    node_id: &str,
+    property: PropertyName,
+) -> Result<SampledValue, Diagnostic> {
+    let id = match composition {
+        Some(id) => id,
+        None => match project.compositions.first() {
+            Some(first) => first.id.as_str(),
+            None => return Err(no_composition()),
+        },
+    };
+    eidorythm_eval::sample_property(project, id, time, instance_path, node_id, property).map_err(
+        |err| {
+            let mut diagnostic =
+                Diagnostic::new(err.code(), composition_path(project, id), err.to_string());
+            diagnostic.node_id = err.node_id().map(str::to_owned);
+            diagnostic
+        },
+    )
 }
 
 /// The composition `composition` names, or the first one of the project.

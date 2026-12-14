@@ -8,10 +8,12 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use eidorythm_sdk::{
-    Backend, BackendChoice, BackendKind, Diagnostic, Duration, ErrorCode, ExportOptions,
-    ExportPlan, ExportRange, FrameRate, MAX_FRAMES, OutputFormat, Project, Timestamp, evaluate,
-    export_mp4, export_png_sequence, find_ffmpeg, find_ffmpeg_in, load_project, plan_export,
-    render_frame, write_png_file,
+    Backend, BackendChoice, BackendKind, Diagnostic, Duration, Easing, ErrorCode, ExportOptions,
+    ExportPlan, ExportRange, FORMAT_VERSION, FrameRate, MAX_FRAMES, NodeBuilder, NodeContent,
+    NodeField, OutputFormat, PathCommand, Project, ProjectBuilder, PropertyEntry, PropertyKey,
+    PropertyName, Rational, Timestamp, animate, evaluate, export_mp4, export_png_sequence,
+    find_ffmpeg, find_ffmpeg_in, find_node, load_project, node_properties, plan_export,
+    properties_of, render_frame, rgb, sample_property, vec2, write_png_file,
 };
 
 /// A fresh, empty scratch directory for one test.
@@ -758,4 +760,425 @@ fn cancelling_an_mp4_export_stops_the_encoder() {
         .status()
         .unwrap();
     assert!(!alive.success(), "the encoder {} still runs", pid.trim());
+}
+
+/// The key of a catalogue entry as written in JSON.
+fn key_name(entry: &PropertyEntry) -> &'static str {
+    entry.key.as_str()
+}
+
+#[test]
+fn the_catalogue_lists_the_starter_title_in_order() {
+    let project = Project::starter();
+    let entries = properties_of(&project, "title").unwrap();
+
+    let keys: Vec<&str> = entries.iter().map(key_name).collect();
+    assert_eq!(
+        keys,
+        [
+            "transform.anchor",
+            "transform.position",
+            "transform.scale",
+            "transform.rotation",
+            "opacity",
+            "clip",
+            "content.font",
+            "content.font_weight",
+            "content.font_size",
+            "content.letter_spacing",
+            "content.color",
+            "name",
+            "content.text",
+            "time_offset",
+            "visibility",
+            "repeat",
+        ]
+    );
+    // `PropertyName` entries in `PropertyName::ALL` order, then `NodeField`
+    // entries in `NodeField::ALL` order.
+    let order: Vec<PropertyKey> = PropertyName::ALL
+        .iter()
+        .map(|&property| PropertyKey::Property(property))
+        .chain(
+            NodeField::ALL
+                .iter()
+                .map(|&field| PropertyKey::Field(field)),
+        )
+        .collect();
+    let positions: Vec<usize> = entries
+        .iter()
+        .map(|entry| order.iter().position(|key| *key == entry.key).unwrap())
+        .collect();
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+
+    let entry = |key: PropertyKey| entries.iter().find(|entry| entry.key == key).unwrap();
+    let opacity = entry(PropertyKey::Property(PropertyName::Opacity));
+    assert_eq!(
+        serde_json::to_value(opacity).unwrap(),
+        serde_json::json!({
+            "key": "opacity",
+            "operations": ["set_property", "set_keyframe", "insert_keyframe", "remove_keyframe"],
+            "animatable": true,
+            "nullable": false,
+            "value_type": "number",
+            "value": {
+                "keyframes": [
+                    { "time": "0", "value": 0.0, "easing": "linear" },
+                    { "time": "1", "value": 1.0, "easing": "linear" }
+                ]
+            }
+        })
+    );
+    let text = entry(PropertyKey::Field(NodeField::ContentText));
+    assert_eq!(
+        serde_json::to_value(text).unwrap(),
+        serde_json::json!({
+            "key": "content.text",
+            "operations": ["update_text"],
+            "animatable": false,
+            "nullable": false,
+            "value_type": "string",
+            "value": "Hello, Eidorythm"
+        })
+    );
+    // The members are written in declaration order.
+    for entry in [opacity, text] {
+        let written = serde_json::to_string(entry).unwrap();
+        let members: Vec<usize> = [
+            "\"key\":",
+            "\"operations\":",
+            "\"animatable\":",
+            "\"nullable\":",
+            "\"value_type\":",
+            "\"value\":",
+        ]
+        .iter()
+        .map(|member| written.find(member).unwrap())
+        .collect();
+        assert!(
+            members.windows(2).all(|pair| pair[0] < pair[1]),
+            "{written}"
+        );
+    }
+
+    let err = properties_of(&project, "nope").unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownNode);
+    assert_eq!(err.node_id.as_deref(), Some("nope"));
+}
+
+/// A project with one node of every kind, a shape without a fill and shapes
+/// without a stroke, built with the SDK.
+///
+/// `main` (2 s) holds `card` (group of `card_box` rounded rect with a stroke
+/// and `label` text), `panel` (rect without a stroke), `badge` (ellipse
+/// without a fill or a stroke), `arrow` (path with a keyframed stroke),
+/// `logo` (image) and `instance` (composition node showing `inner`), and
+/// `inner` (1 s) holds `inner_box` (rect, offset by 1/4 s).
+fn every_kind() -> Project {
+    ProjectBuilder::new()
+        .image_asset("logo_image", "assets/logo.png")
+        .font_asset("brand", "fonts/brand.ttf")
+        .composition("main", 320, 180, FrameRate::FPS_30, Duration::from_secs(2))
+        .composition("inner", 100, 100, FrameRate::FPS_30, Duration::from_secs(1))
+        .node("main", NodeBuilder::group("card").position((10.0, 20.0)))
+        .node(
+            "card",
+            NodeBuilder::rounded_rect("card_box", (200.0, 100.0), 12.0)
+                .fill(rgb(0.2, 0.3, 0.4))
+                .stroke(rgb(1.0, 1.0, 1.0), 2.0),
+        )
+        .node(
+            "card",
+            NodeBuilder::text("label", "Label", 24.0)
+                .font("brand")
+                .opacity(animate([
+                    (Timestamp::ZERO, 0.0, Easing::Linear),
+                    (Timestamp::from_secs(1), 1.0, Easing::Linear),
+                ])),
+        )
+        .node("main", NodeBuilder::rect("panel", (320.0, 180.0)))
+        .node(
+            "main",
+            NodeBuilder::ellipse("badge", (20.0, 20.0)).no_fill(),
+        )
+        .node(
+            "main",
+            NodeBuilder::path(
+                "arrow",
+                [
+                    PathCommand::MoveTo(vec2(0.0, 0.0)),
+                    PathCommand::LineTo(vec2(10.0, 5.0)),
+                    PathCommand::Close,
+                ],
+            )
+            .stroke(
+                rgb(0.0, 1.0, 0.0),
+                animate([
+                    (Timestamp::ZERO, 1.0, Easing::Linear),
+                    (Timestamp::from_secs(2), 3.0, Easing::Linear),
+                ]),
+            ),
+        )
+        .node(
+            "main",
+            NodeBuilder::image("logo", "logo_image", (32.0, 32.0)),
+        )
+        .node(
+            "main",
+            NodeBuilder::composition("instance", "inner").position((50.0, 50.0)),
+        )
+        .node(
+            "inner",
+            NodeBuilder::rect("inner_box", (100.0, 100.0)).scale(animate([
+                (Timestamp::ZERO, vec2(1.0, 1.0), Easing::Linear),
+                (Timestamp::from_secs(1), vec2(2.0, 2.0), Easing::Linear),
+            ])),
+        )
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn sample_property_accepts_exactly_the_animatable_entries() {
+    let project = every_kind();
+    let time = Timestamp::new(Rational::new(1, 2).unwrap());
+    // Every node of `main`, nested ones included, with its instance path.
+    let scene = evaluate(&project, None, time).unwrap();
+    assert_eq!(scene.nodes.len(), 9);
+
+    let mut kinds = Vec::new();
+    let mut null_fill = false;
+    let mut null_stroke = false;
+    let (mut sampled_count, mut refused_count) = (0, 0);
+    for evaluated in &scene.nodes {
+        let node = find_node(&project, &evaluated.id).unwrap();
+        kinds.push(match node.content {
+            NodeContent::Group(_) => "group",
+            NodeContent::Rect(_) => "rect",
+            NodeContent::Ellipse(_) => "ellipse",
+            NodeContent::RoundedRect(_) => "rounded_rect",
+            NodeContent::Path(_) => "path",
+            NodeContent::Text(_) => "text",
+            NodeContent::Image(_) => "image",
+            NodeContent::Composition(_) => "composition",
+        });
+        let entries = node_properties(node);
+        for entry in &entries {
+            match (entry.key.as_str(), &entry.value) {
+                ("content.fill", serde_json::Value::Null) => null_fill = true,
+                ("content.stroke", serde_json::Value::Null) => null_stroke = true,
+                _ => {}
+            }
+        }
+
+        for &property in PropertyName::ALL {
+            let animatable = entries
+                .iter()
+                .any(|entry| entry.key == PropertyKey::Property(property) && entry.animatable);
+            let sampled = sample_property(
+                &project,
+                None,
+                time,
+                &evaluated.instance_path,
+                &evaluated.id,
+                property,
+            );
+            match sampled {
+                Ok(value) => {
+                    assert!(
+                        animatable,
+                        "{} {} sampled {value:?} but is not listed as animatable",
+                        evaluated.id,
+                        property.as_str()
+                    );
+                    sampled_count += 1;
+                }
+                Err(err) => {
+                    refused_count += 1;
+                    assert!(
+                        !animatable,
+                        "{} {} is listed as animatable but sampling failed: {err:?}",
+                        evaluated.id,
+                        property.as_str()
+                    );
+                    assert_eq!(err.code, ErrorCode::UnknownProperty, "{err:?}");
+                    assert_eq!(err.node_id.as_deref(), Some(evaluated.id.as_str()));
+                }
+            }
+        }
+    }
+    kinds.sort_unstable();
+    kinds.dedup();
+    assert_eq!(
+        kinds,
+        [
+            "composition",
+            "ellipse",
+            "group",
+            "image",
+            "path",
+            "rect",
+            "rounded_rect",
+            "text"
+        ]
+    );
+    assert!(null_fill && null_stroke);
+    assert!(sampled_count > 0 && refused_count > 0);
+    // The nested node is reached through its instance path.
+    assert!(
+        scene
+            .nodes
+            .iter()
+            .any(|node| node.id == "inner_box" && node.instance_path == ["instance"])
+    );
+}
+
+#[test]
+fn sample_property_reports_diagnostics_and_defaults_to_the_first_composition() {
+    let project = every_kind();
+    let time = Timestamp::new(Rational::new(1, 2).unwrap());
+    let instance = ["instance".to_owned()];
+
+    // The default composition is the first one, `main`.
+    let default =
+        sample_property(&project, None, time, &[], "label", PropertyName::Opacity).unwrap();
+    let main = sample_property(
+        &project,
+        Some("main"),
+        time,
+        &[],
+        "label",
+        PropertyName::Opacity,
+    );
+    assert_eq!(default, main.unwrap());
+    assert_eq!(
+        serde_json::to_value(default).unwrap(),
+        serde_json::json!(0.5)
+    );
+    let nested = sample_property(
+        &project,
+        None,
+        time,
+        &instance,
+        "inner_box",
+        PropertyName::TransformScale,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(nested).unwrap(),
+        serde_json::json!({"x": 1.5, "y": 1.5})
+    );
+    let err = sample_property(
+        &project,
+        None,
+        time,
+        &[],
+        "inner_box",
+        PropertyName::TransformScale,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownNode);
+    assert_eq!(err.path, "/compositions/0");
+    assert_eq!(err.node_id.as_deref(), Some("inner_box"));
+    let direct = sample_property(
+        &project,
+        Some("inner"),
+        time,
+        &[],
+        "inner_box",
+        PropertyName::TransformScale,
+    )
+    .unwrap();
+    assert_eq!(direct, nested);
+
+    // An unknown node, and a path element that is no composition node.
+    let err =
+        sample_property(&project, None, time, &[], "nope", PropertyName::Opacity).unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownNode);
+    assert_eq!(err.path, "/compositions/0");
+    assert_eq!(err.node_id.as_deref(), Some("nope"));
+    let err = sample_property(
+        &project,
+        None,
+        time,
+        &["panel".to_owned()],
+        "inner_box",
+        PropertyName::Opacity,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownNode);
+    assert_eq!(err.node_id.as_deref(), Some("panel"));
+
+    // A property the node does not have, or cannot be keyframed.
+    let err = sample_property(
+        &project,
+        None,
+        time,
+        &[],
+        "label",
+        PropertyName::ContentSize,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownProperty);
+    assert_eq!(err.path, "/compositions/0");
+    assert_eq!(err.node_id.as_deref(), Some("label"));
+    let err = sample_property(
+        &project,
+        None,
+        time,
+        &[],
+        "badge",
+        PropertyName::ContentFill,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownProperty);
+    assert_eq!(err.node_id.as_deref(), Some("badge"));
+
+    // An unknown composition, and a project without any.
+    let err = sample_property(
+        &project,
+        Some("nope"),
+        time,
+        &[],
+        "label",
+        PropertyName::Opacity,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownComposition);
+    assert_eq!(err.path, "");
+    assert_eq!(err.node_id, None);
+    let empty = Project {
+        version: FORMAT_VERSION,
+        revision: 0,
+        assets: Vec::new(),
+        compositions: Vec::new(),
+    };
+    let err = sample_property(&empty, None, time, &[], "label", PropertyName::Opacity).unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownComposition);
+    assert_eq!(err.node_id, None);
+
+    // A time outside the composition sampled, by default the first one.
+    let err = sample_property(
+        &project,
+        None,
+        Timestamp::from_secs(2),
+        &[],
+        "label",
+        PropertyName::Opacity,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::TimeOutOfRange);
+    assert_eq!(err.path, "/compositions/0");
+    assert_eq!(err.node_id, None);
+    let err = sample_property(
+        &project,
+        Some("inner"),
+        Timestamp::from_secs(1),
+        &[],
+        "inner_box",
+        PropertyName::Opacity,
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::TimeOutOfRange);
+    assert_eq!(err.path, "/compositions/1");
 }
