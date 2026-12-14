@@ -71,6 +71,9 @@ enum Command {
     },
     /// Summarizes a project: assets, compositions and every node.
     ///
+    /// Each node is listed by kind and id, followed by its name as a quoted
+    /// string when it has one.
+    ///
     /// With `--time`, evaluates one composition at that time instead and
     /// prints every node with its resolved values, world transform, opacity
     /// and visibility.
@@ -91,6 +94,9 @@ enum Command {
         json: bool,
     },
     /// Prints the compositions of a project and their node hierarchy.
+    ///
+    /// Each node is listed by kind and id, followed by its name as a quoted
+    /// string when it has one.
     Tree {
         /// The `.eido` file to describe.
         file: PathBuf,

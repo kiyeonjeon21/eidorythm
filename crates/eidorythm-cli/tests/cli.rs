@@ -2433,6 +2433,201 @@ fn diff_of_an_unloadable_file_is_an_error() {
     }
 }
 
+/// The `stdout` of a successful run of `args`, which prints nothing on
+/// stderr.
+fn success(args: &[&str]) -> String {
+    let output = run(args);
+    assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+    assert_eq!(stderr(&output), "", "{args:?}");
+    stdout(&output).to_owned()
+}
+
+#[test]
+fn a_name_set_by_patch_shows_in_tree_inspect_and_diff() {
+    let dir = scratch("name-set-by-patch");
+    let copy = flagship_copy(&dir);
+    let copy_path = copy.to_str().unwrap();
+    let original = flagship();
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "operations": [
+            { "op": "set_name", "node_id": "intro_title_1", "name": "Bar 1 fill" },
+        ] }),
+    );
+    let output = run(&["patch", copy_path, edits.to_str().unwrap(), "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(json_stdout(&output)["revision"], 1);
+
+    // `tree` text: only the named node's line differs, with the name after
+    // the id.
+    let before = success(&["tree", &original]);
+    let after = success(&["tree", copy_path]);
+    let before_lines: Vec<&str> = before.lines().collect();
+    let after_lines: Vec<&str> = after.lines().collect();
+    assert_eq!(before_lines.len(), after_lines.len());
+    let differing: Vec<(&str, &str)> = before_lines
+        .iter()
+        .zip(&after_lines)
+        .filter(|(before, after)| before != after)
+        .map(|(before, after)| (*before, *after))
+        .collect();
+    assert_eq!(
+        differing,
+        [(
+            "    text intro_title_1",
+            r#"    text intro_title_1 "Bar 1 fill""#
+        )]
+    );
+
+    // `tree --json`: a `name` key after the id, only on the named node.
+    let tree = success(&["tree", copy_path, "--json"]);
+    let compact: String = tree.split_whitespace().collect();
+    assert!(
+        compact.contains(r#""id":"intro_title_1","name":"Bar1fill","kind":"text""#),
+        "{tree}"
+    );
+    assert_eq!(tree.matches("\"name\"").count(), 1, "{tree}");
+    let tree: Value = serde_json::from_str(&tree).unwrap();
+    let intro = &tree["compositions"][0]["nodes"][1];
+    assert_eq!(intro["id"], "intro");
+    assert!(intro.get("name").is_none(), "{intro}");
+    assert_eq!(
+        intro["children"][7],
+        json!({ "id": "intro_title_1", "name": "Bar 1 fill", "kind": "text", "children": [] })
+    );
+
+    // `inspect` text and JSON.
+    let before = success(&["inspect", &original]);
+    let after = success(&["inspect", copy_path]);
+    assert_eq!(
+        after,
+        before.replace("revision 0\n", "revision 1\n").replace(
+            "\n  text intro_title_1\n",
+            "\n  text intro_title_1 \"Bar 1 fill\"\n"
+        )
+    );
+    let inspection: Value =
+        serde_json::from_str(&success(&["inspect", copy_path, "--json"])).unwrap();
+    let nodes = inspection["compositions"][0]["nodes"].as_array().unwrap();
+    let named: Vec<&Value> = nodes
+        .iter()
+        .filter(|node| node.get("name").is_some())
+        .collect();
+    assert_eq!(
+        named,
+        [&json!({ "id": "intro_title_1", "name": "Bar 1 fill", "kind": "text" })]
+    );
+
+    // `inspect --time` text and JSON.
+    let text = success(&["inspect", copy_path, "--time", "1"]);
+    assert!(
+        text.contains("\n    text intro_title_1 \"Bar 1 fill\": "),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("\"Bar 1 fill\"").count(),
+        1,
+        "only the named node shows a name: {text}"
+    );
+    let scene: Value =
+        serde_json::from_str(&success(&["inspect", copy_path, "--time", "1", "--json"])).unwrap();
+    assert_eq!(scene_node(&scene, "intro_title_1")["name"], "Bar 1 fill");
+    assert!(scene_node(&scene, "intro_title_2").get("name").is_none());
+
+    // `diff` lists the revision bump and the name.
+    assert_eq!(
+        diff_changes(&original, copy_path),
+        [
+            json!({ "kind": "changed", "path": "/revision", "id": null, "before": 0, "after": 1 }),
+            json!({
+                "kind": "changed",
+                "path": "/compositions/0/nodes/1/content/children/7/name",
+                "id": "intro_title_1",
+                "before": null,
+                "after": "Bar 1 fill",
+            }),
+        ]
+    );
+}
+
+#[test]
+fn a_name_is_written_as_a_quoted_string_before_the_rest_of_the_line() {
+    let dir = scratch("name-placement");
+    fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join("copy.eido");
+    fs::copy(fixture("valid/comprehensive.eido"), &copy).unwrap();
+    let copy_path = copy.to_str().unwrap();
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "operations": [
+            { "op": "set_name", "node_id": "intro_instance", "name": "Intro \"card\"" },
+            { "op": "set_name", "node_id": "intro_title", "name": "Titre é" },
+        ] }),
+    );
+    let output = run(&["patch", copy_path, edits.to_str().unwrap(), "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+
+    let tree = success(&["tree", copy_path]);
+    assert!(
+        tree.contains("\n  composition intro_instance \"Intro \\\"card\\\"\" -> intro\n"),
+        "{tree}"
+    );
+    assert!(
+        tree.ends_with("\n  text intro_title \"Titre é\"\n"),
+        "{tree}"
+    );
+
+    let text = success(&["inspect", copy_path, "--time", "1.25"]);
+    assert!(
+        text.contains("\n  composition intro_instance \"Intro \\\"card\\\"\": "),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    text intro_title \"Titre é\" (in intro_instance): "),
+        "{text}"
+    );
+}
+
+#[test]
+fn patch_with_an_empty_name_changes_nothing() {
+    let dir = scratch("patch-empty-name");
+    let copy = flagship_copy(&dir);
+    let edits = write_edits(
+        &dir,
+        "edits.json",
+        &json!({ "operations": [
+            { "op": "set_name", "node_id": "intro_title_1", "name": "" },
+        ] }),
+    );
+    let errors = assert_patch_fails(&copy, &edits, "invalid_name");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["path"], "/operations/0");
+}
+
+#[test]
+fn validate_reports_a_null_or_empty_name_at_its_path() {
+    let dir = scratch("validate-bad-name");
+    fs::create_dir_all(&dir).unwrap();
+    let (_, document) = comprehensive();
+    for (name, code) in [
+        (json!(null), "invalid_structure"),
+        (json!(""), "invalid_name"),
+    ] {
+        let mut document = document.clone();
+        document["compositions"][0]["nodes"][0]["name"] = name.clone();
+        let file = dir.join("copy.eido");
+        fs::write(&file, serde_json::to_string_pretty(&document).unwrap()).unwrap();
+        let output = run(&["validate", file.to_str().unwrap(), "--json"]);
+        let errors = json_errors(&output, true);
+        assert_eq!(errors.len(), 1, "{name}: {errors:?}");
+        assert_eq!(errors[0]["code"], code, "{name}");
+        assert_eq!(errors[0]["path"], "/compositions/0/nodes/0/name", "{name}");
+        assert_eq!(errors[0]["node_id"], "background", "{name}");
+    }
+}
+
 #[test]
 fn patch_with_an_unknown_node_id_changes_nothing() {
     let dir = scratch("patch-unknown-node");

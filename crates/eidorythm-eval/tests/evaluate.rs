@@ -1179,6 +1179,27 @@ fn times_serialize_as_exact_rational_strings() {
 }
 
 #[test]
+fn a_node_name_is_carried_into_the_scene_and_left_out_when_absent() {
+    let mut named = rect("bar_1");
+    named.name = Some("Bar 1 fill".to_owned());
+    let project = project(vec![named, rect("plain")]);
+    let scene = eval(&project, secs(0));
+    assert_eq!(node(&scene, "bar_1").name.as_deref(), Some("Bar 1 fill"));
+    assert_eq!(node(&scene, "plain").name, None);
+
+    let json = serde_json::to_value(&scene).unwrap();
+    let nodes = json["nodes"].as_array().unwrap();
+    assert_eq!(nodes[0]["name"], "Bar 1 fill");
+    assert!(nodes[1].get("name").is_none(), "{}", nodes[1]);
+    // The name comes right after the id.
+    let text = serde_json::to_string(&scene.nodes[0]).unwrap();
+    assert!(
+        text.starts_with(r#"{"id":"bar_1","name":"Bar 1 fill","instance_path":[]"#),
+        "{text}"
+    );
+}
+
+#[test]
 fn comprehensive_fixture_at_five_quarters() {
     let project = comprehensive();
     let scene = eval(&project, t(5, 4));

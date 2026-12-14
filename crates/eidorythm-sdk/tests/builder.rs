@@ -173,6 +173,7 @@ fn the_builder_makes_a_valid_project_with_every_node_kind() {
         caption,
         NodeInfo {
             id: "caption",
+            name: None,
             kind: "text",
             composition: "main",
             parent: "card",
@@ -325,6 +326,55 @@ fn nodes_are_found_and_modified_by_id() {
     assert_eq!(errors[0].code, ErrorCode::UnknownNode);
     assert_eq!(errors[0].node_id.as_deref(), Some("ghost"));
     assert_eq!(project, before);
+}
+
+#[test]
+fn a_named_node_keeps_its_name_and_lists_it() {
+    let project = ProjectBuilder::new()
+        .composition("main", 64, 64, FrameRate::FPS_30, Duration::from_secs(1))
+        .node(
+            "main",
+            NodeBuilder::rect("bar_1", (10.0, 10.0)).name("Bar 1 fill"),
+        )
+        .node("main", NodeBuilder::ellipse("dot", (4.0, 4.0)))
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        find_node(&project, "bar_1").unwrap().name.as_deref(),
+        Some("Bar 1 fill")
+    );
+    assert_eq!(
+        list_nodes(&project),
+        [
+            NodeInfo {
+                id: "bar_1",
+                name: Some("Bar 1 fill"),
+                kind: "rect",
+                composition: "main",
+                parent: "main",
+                depth: 0,
+            },
+            NodeInfo {
+                id: "dot",
+                name: None,
+                kind: "ellipse",
+                composition: "main",
+                parent: "main",
+                depth: 0,
+            },
+        ]
+    );
+
+    // An invalid name is reported when the project is built.
+    let errors = ProjectBuilder::new()
+        .composition("main", 64, 64, FrameRate::FPS_30, Duration::from_secs(1))
+        .node("main", NodeBuilder::rect("bar_1", (10.0, 10.0)).name(""))
+        .build()
+        .unwrap_err();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].code, ErrorCode::InvalidName);
+    assert_eq!(errors[0].node_id.as_deref(), Some("bar_1"));
 }
 
 #[test]

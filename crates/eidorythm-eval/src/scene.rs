@@ -3,7 +3,7 @@
 //! Every type serializes to JSON with its members in declaration order and
 //! no maps, so equal scenes always serialize to the same bytes.
 //! Times serialize as exact rational strings such as `"5/4"`, and optional
-//! values as `null`.
+//! values as `null`, except a node's name, which is left out when absent.
 
 use eidorythm_scene::{Clip, Color, FontWeight, PathCommand, Size, Vec2};
 use eidorythm_time::Timestamp;
@@ -33,6 +33,10 @@ pub struct EvaluatedScene {
 pub struct EvaluatedNode {
     /// The id of the node.
     pub id: String,
+    /// The human-readable name of the node, or `None` when it has none; left
+    /// out of the JSON when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The ids of the `composition` nodes this node was reached through,
     /// outermost first; empty for a node of the evaluated composition itself.
     ///

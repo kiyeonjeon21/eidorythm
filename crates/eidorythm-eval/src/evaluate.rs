@@ -163,6 +163,7 @@ impl<'a> Walk<'a> {
         let content = content(node, local_time)?;
         self.nodes.push(EvaluatedNode {
             id: node.id.clone(),
+            name: node.name.clone(),
             instance_path: self.instance_path.clone(),
             draw_order: self.nodes.len(),
             depth,
