@@ -83,7 +83,7 @@ pub fn evaluate(
 }
 
 /// The first composition with the id `id`.
-fn find<'a>(project: &'a Project, id: &str) -> Option<&'a Composition> {
+pub(crate) fn find<'a>(project: &'a Project, id: &str) -> Option<&'a Composition> {
     project
         .compositions
         .iter()
@@ -290,7 +290,7 @@ fn content(node: &Node, time: Timestamp) -> Result<EvaluatedContent, EvalError> 
 }
 
 /// Samples `value` at `time`, naming `node` and `property` in any error.
-fn sample<T: Lerp>(
+pub(crate) fn sample<T: Lerp>(
     node: &Node,
     property: &'static str,
     value: &Animatable<T>,
@@ -345,7 +345,7 @@ fn stroke(
 
 /// Limits a color's channels to `[0, 1]`, which an overshooting cubic Bezier
 /// easing can leave.
-fn color(value: Color) -> Color {
+pub(crate) fn color(value: Color) -> Color {
     Color {
         r: unit(value.r),
         g: unit(value.g),
@@ -355,14 +355,14 @@ fn color(value: Color) -> Color {
 }
 
 /// Limits `value` to `[0, 1]`; NaN stays NaN.
-fn unit(value: f64) -> f64 {
+pub(crate) fn unit(value: f64) -> f64 {
     // Constant, ordered bounds: this cannot panic.
     value.clamp(0.0, 1.0)
 }
 
 /// Limits `value` to `[0, inf)`; NaN stays NaN, which `f64::max` would not
 /// keep.
-fn non_negative(value: f64) -> f64 {
+pub(crate) fn non_negative(value: f64) -> f64 {
     if value < 0.0 { 0.0 } else { value }
 }
 
@@ -397,7 +397,7 @@ fn multiply(outer: [f64; 6], inner: [f64; 6]) -> [f64; 6] {
     ]
 }
 
-fn overflow(node: &Node) -> EvalError {
+pub(crate) fn overflow(node: &Node) -> EvalError {
     EvalError::TimeOverflow {
         node_id: node.id.clone(),
     }
