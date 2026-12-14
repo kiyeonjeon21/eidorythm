@@ -1,6 +1,7 @@
 //! Exporting a range of frames as a PNG sequence or an MP4 video.
 
 use std::fs;
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use eidorythm_render::RgbaImage;
@@ -272,22 +273,34 @@ fn out_of_range(message: String) -> Diagnostic {
 ///
 /// `dir` and its parents are created if needed; existing files with the same
 /// names are replaced, each through a temporary file. Asset files are
-/// resolved against `base_dir`. `progress` is called after each frame with
-/// the number of frames written and the total. FFmpeg is never needed.
+/// resolved against `base_dir`. FFmpeg is never needed.
+///
+/// `progress` is called after each frame, the last one included, with the
+/// number of frames written and the total. Returning
+/// [`ControlFlow::Break`] cancels the export: no further frame is rendered,
+/// `progress` is not called again, and every frame file this call wrote is
+/// removed, including those that replaced an existing file, whose earlier
+/// content cannot be restored. The directory and every other file in it are
+/// left as they are. Return [`ControlFlow::Continue`] to go on.
 ///
 /// # Errors
 ///
-/// Returns [`ErrorCode::IoError`] when the directory or a file cannot be
-/// written, and the errors of [`evaluate`](crate::evaluate) and
-/// [`render_frame`](crate::render_frame) for a frame that cannot be
-/// rendered. Frames written before the failure stay.
+/// - [`ErrorCode::Cancelled`] when `progress` returned
+///   [`ControlFlow::Break`].
+/// - [`ErrorCode::IoError`] when the directory or a file cannot be written.
+/// - The errors of [`evaluate`](crate::evaluate) and
+///   [`render_frame`](crate::render_frame) for a frame that cannot be
+///   rendered.
+///
+/// On a failure other than a cancellation, the frames written before the
+/// failure stay.
 pub fn export_png_sequence(
     project: &Project,
     base_dir: &Path,
     plan: &ExportPlan,
     backend: &mut Backend,
     dir: &Path,
-    progress: impl FnMut(u64, u64),
+    progress: impl FnMut(u64, u64) -> ControlFlow<()>,
 ) -> Result<(), Diagnostic> {
     fs::create_dir_all(dir).map_err(|err| {
         io_error(format!(
@@ -295,14 +308,30 @@ pub fn export_png_sequence(
             dir.display()
         ))
     })?;
-    render_frames(
+    let frame_path = |index: u64| dir.join(format!("frame_{index:06}.png"));
+    let mut written = 0;
+    let result = render_frames(
         project,
         base_dir,
         plan,
         backend,
-        |index, image| write_png_file(&dir.join(format!("frame_{index:06}.png")), image),
+        |index, image| {
+            write_png_file(&frame_path(index), image)?;
+            written += 1;
+            Ok(())
+        },
         progress,
-    )
+    );
+    if let Err(diagnostic) = &result
+        && diagnostic.code == ErrorCode::Cancelled
+    {
+        // Frames are written in order from the first, so this call wrote
+        // exactly these files; nothing else in `dir` is touched.
+        for index in plan.first_frame..plan.first_frame + written {
+            let _ = fs::remove_file(frame_path(index));
+        }
+    }
+    result
 }
 
 /// Renders the frames of `plan` and encodes them with `ffmpeg` as an H.264
@@ -313,11 +342,19 @@ pub fn export_png_sequence(
 /// hidden temporary file next to `output` that is renamed onto `output` only
 /// after FFmpeg exits successfully; on any failure the temporary file is
 /// removed and an existing `output` is left as it was. Asset files are
-/// resolved against `base_dir`. `progress` is called after each frame with
-/// the number of frames encoded and the total.
+/// resolved against `base_dir`.
+///
+/// `progress` is called after each frame, the last one included, with the
+/// number of frames encoded and the total. Returning [`ControlFlow::Break`]
+/// cancels the export: no further frame is rendered, `progress` is not called
+/// again, FFmpeg is killed and waited for, the temporary file is removed and
+/// an existing `output` is left as it was. Return [`ControlFlow::Continue`] to
+/// go on.
 ///
 /// # Errors
 ///
+/// - [`ErrorCode::Cancelled`] when `progress` returned
+///   [`ControlFlow::Break`].
 /// - [`ErrorCode::ValueOutOfRange`] for an odd width or height.
 /// - [`ErrorCode::FfmpegFailed`] when FFmpeg cannot be started, stops
 ///   accepting frames or exits unsuccessfully; the message ends with the last
@@ -334,7 +371,7 @@ pub fn export_mp4(
     backend: &mut Backend,
     ffmpeg: &Ffmpeg,
     output: &Path,
-    progress: impl FnMut(u64, u64),
+    progress: impl FnMut(u64, u64) -> ControlFlow<()>,
 ) -> Result<(), Diagnostic> {
     check_format_size(OutputFormat::Mp4, plan.width, plan.height)?;
     encode_mp4(ffmpeg, plan, output, |sink| {
@@ -384,11 +421,13 @@ pub fn render_composition(
                 backend,
                 &ffmpeg,
                 output,
-                |_, _| {},
+                |_, _| ControlFlow::Continue(()),
             )?;
         }
         OutputFormat::PngSequence => {
-            export_png_sequence(project, base_dir, &plan, backend, output, |_, _| {})?;
+            export_png_sequence(project, base_dir, &plan, backend, output, |_, _| {
+                ControlFlow::Continue(())
+            })?;
         }
     }
     Ok(plan)
@@ -402,13 +441,17 @@ pub fn render_composition(
 /// backend (one device and renderer for a GPU) and the assets are set up once
 /// and reused for every frame; the assets come from the first frame's scene,
 /// which lists every node, shown or hidden, at any time.
+///
+/// `progress` is called after each frame, the last one included; when it
+/// returns [`ControlFlow::Break`] the loop stops at once with an
+/// [`ErrorCode::Cancelled`] diagnostic and `progress` is not called again.
 fn render_frames(
     project: &Project,
     base_dir: &Path,
     plan: &ExportPlan,
     backend: &mut Backend,
     mut sink: impl FnMut(u64, &RgbaImage) -> Result<(), Diagnostic>,
-    mut progress: impl FnMut(u64, u64),
+    mut progress: impl FnMut(u64, u64) -> ControlFlow<()>,
 ) -> Result<(), Diagnostic> {
     let end = plan.first_frame + plan.frame_count;
     let mut assets = None;
@@ -431,10 +474,17 @@ fn render_frames(
         let image = render_scene(project, &scene, assets, plan.width, plan.height, backend)?;
         sink(index, &image)?;
         drop(image);
-        progress(
-            u64::try_from(done).unwrap_or(u64::MAX) + 1,
-            plan.frame_count,
-        );
+        let done = u64::try_from(done).unwrap_or(u64::MAX) + 1;
+        if progress(done, plan.frame_count).is_break() {
+            return Err(Diagnostic::new(
+                ErrorCode::Cancelled,
+                "",
+                format!(
+                    "the export was cancelled after {done} of {} frames",
+                    plan.frame_count
+                ),
+            ));
+        }
     }
     Ok(())
 }

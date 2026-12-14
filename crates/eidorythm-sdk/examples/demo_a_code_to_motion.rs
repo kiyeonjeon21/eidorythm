@@ -18,6 +18,8 @@
 
 mod common;
 
+use std::ops::ControlFlow;
+
 use eidorythm_sdk::{
     Animatable, Color, Duration, Easing, ExportOptions, FontWeight, FrameRate, NodeBuilder,
     OutputFormat, Project, ProjectBuilder, Timestamp, animate, export_mp4, export_png_sequence,
@@ -78,6 +80,7 @@ fn main() -> Result<(), Failure> {
         |done, _| {
             let index = plan.first_frame() + done - 1;
             wrote(&frames_dir.join(format!("frame_{index:06}.png")));
+            ControlFlow::Continue(())
         },
     )?;
 
@@ -93,7 +96,7 @@ fn main() -> Result<(), Failure> {
                 &mut backend,
                 &ffmpeg,
                 &video,
-                |_, _| {},
+                |_, _| ControlFlow::Continue(()),
             )?;
             wrote(&video);
         }

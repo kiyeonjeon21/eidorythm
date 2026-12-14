@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::fmt::Display;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use eidorythm_eval::{EvaluatedContent, EvaluatedNode, EvaluatedScene, EvaluatedStroke};
@@ -713,6 +714,7 @@ pub fn render(
             let _ = err.flush();
             line_open.set(true);
         }
+        ControlFlow::Continue(())
     };
     let exported = match &ffmpeg {
         Some(ffmpeg) => export_mp4(

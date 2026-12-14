@@ -394,6 +394,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `backend_unavailable` | rendering and export | The requested rendering backend cannot be used: `--backend gpu` on a build without the `gpu` feature, or on a machine where no GPU adapter or device could be opened. |
 | `ffmpeg_not_found` | export | An MP4 export needs the `ffmpeg` program and it was not found on `PATH`; no output file is written. |
 | `ffmpeg_failed` | export | The `ffmpeg` program could not be started, stopped accepting frames or exited with a failure status; no output file is written. |
+| `cancelled` | export | An export was cancelled by its caller, whose progress callback returned `ControlFlow::Break`; the files that export wrote were removed and an existing MP4 output is left as it was. |
 | `revision_conflict` | editing | An edit batch was written against a base revision that is not the project's revision; nothing is applied. |
 | `invalid_edit` | editing | An edits document is not a valid edit batch: it is not the expected JSON shape, names an unknown operation or has an unknown member. |
 | `unknown_node` | editing | An edit names a node id that does not exist in the project. |
@@ -412,6 +413,7 @@ Evaluating a project that was not validated can also return `dangling_compositio
 The `eidorythm` command-line tool (crate `eidorythm-cli`) reports `io_error` when it cannot read or write a file.
 The rendering codes come from its `frame` and `render` commands, which load the assets of the evaluated scene and render it; loading and validation never return them.
 The export codes come from its `render` command and the export functions of the `eidorythm-sdk` crate.
+`cancelled` comes only from the SDK export functions `export_png_sequence` and `export_mp4`, never from the command-line tool, which does not cancel a render.
 The `benchmark` command does not fail for a missing or failing FFmpeg, or for an unusable GPU: it reports the MP4 measurement or the GPU sample as skipped, with the reason, instead of `ffmpeg_not_found`, `ffmpeg_failed` or `backend_unavailable`.
 The editing codes come from the crate `eidorythm-edit`; loading and validation never return them.
 

@@ -123,8 +123,9 @@ pub fn ffmpeg_not_found() -> Diagnostic {
 /// `render` gets a sink that takes one frame at a time and writes it to
 /// FFmpeg's stdin. FFmpeg writes to a hidden temporary file next to `output`,
 /// which is renamed onto `output` only once every frame was written, stdin
-/// closed and FFmpeg exited with status 0. On any failure FFmpeg is killed and
-/// waited for and the temporary file removed.
+/// closed and FFmpeg exited with status 0. On any failure, and when `render`
+/// returns an error because the caller cancelled the export, FFmpeg is killed
+/// and waited for and the temporary file removed; `output` is never touched.
 pub(crate) fn encode_mp4(
     ffmpeg: &Ffmpeg,
     plan: &ExportPlan,
@@ -211,9 +212,9 @@ struct Encoder {
 }
 
 impl Encoder {
-    /// Stops FFmpeg after `diagnostic` ended the export, removes the
-    /// temporary file and returns the diagnostic, with FFmpeg's stderr added
-    /// to an FFmpeg failure.
+    /// Stops FFmpeg after `diagnostic` ended the export, a failure or a
+    /// cancellation, removes the temporary file and returns the diagnostic,
+    /// with FFmpeg's stderr added to an FFmpeg failure only.
     fn abort(mut self, mut diagnostic: Diagnostic) -> Diagnostic {
         drop(self.stdin.take());
         let _ = self.child.kill();

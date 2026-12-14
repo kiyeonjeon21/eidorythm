@@ -10,7 +10,7 @@ use serde::Serialize;
 /// the next group of codes comes from loading ([`crate::load_str`]), the next
 /// from semantic validation ([`crate::validate`]), the next four from
 /// evaluating a project at a point in time (crate `eidorythm-eval`), the next
-/// six from rendering an evaluated scene to an image or exporting frames to a
+/// seven from rendering an evaluated scene to an image or exporting frames to a
 /// video (the `eidorythm` command-line tool and the `eidorythm-sdk` crate),
 /// and the last eleven from applying structured edits to a project (crate
 /// `eidorythm-edit`).
@@ -100,6 +100,9 @@ pub enum ErrorCode {
     /// The `ffmpeg` program could not be started, stopped accepting frames or
     /// exited with a failure status.
     FfmpegFailed,
+    /// An export was stopped by its caller, whose progress callback asked to
+    /// cancel it; what the export had written was removed.
+    Cancelled,
     /// An edit batch was written against a base revision that is not the
     /// project's current revision, so nothing was applied.
     RevisionConflict,
@@ -165,6 +168,7 @@ impl ErrorCode {
         Self::BackendUnavailable,
         Self::FfmpegNotFound,
         Self::FfmpegFailed,
+        Self::Cancelled,
         Self::RevisionConflict,
         Self::InvalidEdit,
         Self::UnknownNode,
@@ -213,6 +217,7 @@ impl ErrorCode {
             Self::BackendUnavailable => "backend_unavailable",
             Self::FfmpegNotFound => "ffmpeg_not_found",
             Self::FfmpegFailed => "ffmpeg_failed",
+            Self::Cancelled => "cancelled",
             Self::RevisionConflict => "revision_conflict",
             Self::InvalidEdit => "invalid_edit",
             Self::UnknownNode => "unknown_node",
@@ -335,6 +340,7 @@ mod tests {
             | ErrorCode::BackendUnavailable
             | ErrorCode::FfmpegNotFound
             | ErrorCode::FfmpegFailed
+            | ErrorCode::Cancelled
             | ErrorCode::RevisionConflict
             | ErrorCode::InvalidEdit
             | ErrorCode::UnknownNode
@@ -347,7 +353,7 @@ mod tests {
             | ErrorCode::NothingToUndo
             | ErrorCode::NothingToRedo => {}
         };
-        assert_eq!(ErrorCode::ALL.len(), 43);
+        assert_eq!(ErrorCode::ALL.len(), 44);
     }
 
     #[test]

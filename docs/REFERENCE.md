@@ -518,6 +518,9 @@ From there:
 - `EditHistory` keeps in-memory undo and redo, and `diff` compares two projects.
 - `project_to_string` writes the canonical `.eido` text, `save_project` writes it to a file and `load_project` reads and validates one.
 - `render_frame_at` renders one frame, `write_png_file` writes it, and `render_composition` renders a whole composition to a PNG sequence or an MP4.
+- `plan_export` checks an export, and `export_png_sequence` and `export_mp4` render it, calling a progress callback with the frames done and the total after every frame, the last one included.
+  The callback returns `std::ops::ControlFlow`: `ControlFlow::Continue(())` goes on, and `ControlFlow::Break(())` cancels the export, which then calls the callback no more, removes what it wrote and returns a diagnostic with the code `cancelled`.
+  A cancelled PNG sequence loses every frame file that export wrote, including any that replaced an existing file, and a cancelled MP4 leaves an existing output file as it was.
 - `run_benchmark` runs the measurement behind the `benchmark` command on any project text and edit batch.
 
 ### Demos

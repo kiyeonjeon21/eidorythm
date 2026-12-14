@@ -27,8 +27,10 @@
 //!   a PNG sequence or an MP4. Underneath, [`plan_export`] checks an export
 //!   and works out its frames with exact rational arithmetic;
 //!   [`export_png_sequence`] and [`export_mp4`] render them one at a time,
-//!   keeping one frame in memory. MP4 encoding runs the `ffmpeg` program
-//!   [`find_ffmpeg`] finds on `PATH`.
+//!   keeping one frame in memory, and call a progress callback after each
+//!   frame whose [`ControlFlow::Break`](std::ops::ControlFlow::Break) result
+//!   cancels the export ([`ErrorCode::Cancelled`]) and removes what it wrote.
+//!   MP4 encoding runs the `ffmpeg` program [`find_ffmpeg`] finds on `PATH`.
 //! - [`run_benchmark`] measures a project and an edit batch phase by phase:
 //!   initialization, evaluation, CPU rendering, PNG and MP4 encoding and
 //!   incremental edits, and a small GPU sample only when asked.

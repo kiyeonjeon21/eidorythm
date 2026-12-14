@@ -4,6 +4,7 @@
 
 use std::fs;
 use std::io::Write as _;
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use eidorythm_sdk::{
@@ -320,6 +321,7 @@ fn sequence_export_writes_the_planned_frames() {
         &dir,
         |done, total| {
             progress.push((done, total));
+            ControlFlow::Continue(())
         },
     )
     .unwrap();
@@ -349,7 +351,7 @@ fn sequence_export_writes_the_planned_frames() {
         &small_plan,
         &mut cpu(80, 48),
         &small_dir,
-        |_, _| {},
+        |_, _| ControlFlow::Continue(()),
     )
     .unwrap();
     assert_eq!(sorted_names(&small_dir), frame_names(0..15));
@@ -371,7 +373,10 @@ fn sequence_export_is_deterministic() {
     let dirs = [scratch("deterministic-a"), scratch("deterministic-b")];
     for dir in &dirs {
         let mut backend = cpu(plan.width(), plan.height());
-        export_png_sequence(&project, &base_dir, &plan, &mut backend, dir, |_, _| {}).unwrap();
+        export_png_sequence(&project, &base_dir, &plan, &mut backend, dir, |_, _| {
+            ControlFlow::Continue(())
+        })
+        .unwrap();
     }
     let names = sorted_names(&dirs[0]);
     assert_eq!(names, frame_names(48..54));
@@ -405,7 +410,7 @@ fn sequence_export_reports_missing_assets() {
         &plan,
         &mut cpu(160, 96),
         &dir.join("frames"),
-        |_, _| {},
+        |_, _| ControlFlow::Continue(()),
     )
     .unwrap_err();
     assert_eq!(err.code, ErrorCode::AssetUnreadable);
@@ -487,7 +492,7 @@ fn a_failing_encoder_leaves_no_output() {
         &mut cpu(160, 96),
         &ffmpeg,
         &output,
-        |_, _| {},
+        |_, _| ControlFlow::Continue(()),
     )
     .unwrap_err();
     assert_eq!(err.code, ErrorCode::FfmpegFailed);
@@ -508,7 +513,7 @@ fn a_failing_encoder_leaves_no_output() {
         &mut cpu(160, 96),
         &ffmpeg,
         &existing,
-        |_, _| {},
+        |_, _| ControlFlow::Continue(()),
     )
     .unwrap_err();
     assert_eq!(err.code, ErrorCode::FfmpegFailed);
@@ -541,7 +546,7 @@ fn a_render_error_stops_the_encoder_and_leaves_no_output() {
         &mut cpu(160, 96),
         &ffmpeg,
         &output,
-        |_, _| {},
+        |_, _| ControlFlow::Continue(()),
     )
     .unwrap_err();
     assert_eq!(err.code, ErrorCode::AssetUnreadable);
@@ -578,6 +583,7 @@ fn mp4_export_encodes_with_the_real_ffmpeg() {
         |done, total| {
             assert_eq!(total, 6);
             progress = done;
+            ControlFlow::Continue(())
         },
     )
     .unwrap();
@@ -585,4 +591,171 @@ fn mp4_export_encodes_with_the_real_ffmpeg() {
     let bytes = fs::read(&output).unwrap();
     assert_eq!(&bytes[4..8], b"ftyp", "not an MP4");
     assert_eq!(sorted_names(&dir), ["tiny.mp4"]);
+}
+
+/// A progress callback that records every call and cancels the export once
+/// `stop_at` frames are done.
+fn cancel_at(
+    stop_at: u64,
+    calls: &mut Vec<(u64, u64)>,
+) -> impl FnMut(u64, u64) -> ControlFlow<()> + '_ {
+    move |done, total| {
+        calls.push((done, total));
+        if done == stop_at {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }
+}
+
+#[test]
+fn cancelling_a_sequence_export_removes_its_frames() {
+    let (project, base_dir) = image_fixture();
+    let root = scratch("cancel-sequence");
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 3, end: 7 }),
+        OutputFormat::PngSequence,
+    );
+    let mut backend = cpu(plan.width(), plan.height());
+
+    let dir = root.join("frames");
+    let mut calls = Vec::new();
+    let err = export_png_sequence(
+        &project,
+        &base_dir,
+        &plan,
+        &mut backend,
+        &dir,
+        cancel_at(2, &mut calls),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    assert_eq!(err.code.as_str(), "cancelled");
+    assert_eq!(err.path, "");
+    assert!(err.message.contains("2 of 4"), "{}", err.message);
+    assert_eq!(calls, [(1, 4), (2, 4)]);
+    assert_eq!(sorted_names(&dir), Vec::<String>::new());
+
+    // Only the frames this export wrote are removed.
+    let shared = root.join("shared");
+    fs::create_dir_all(&shared).unwrap();
+    fs::write(shared.join("notes.txt"), "keep").unwrap();
+    let mut calls = Vec::new();
+    let err = export_png_sequence(
+        &project,
+        &base_dir,
+        &plan,
+        &mut backend,
+        &shared,
+        cancel_at(2, &mut calls),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    assert_eq!(calls, [(1, 4), (2, 4)]);
+    assert_eq!(sorted_names(&shared), ["notes.txt"]);
+    assert_eq!(
+        fs::read_to_string(shared.join("notes.txt")).unwrap(),
+        "keep"
+    );
+}
+
+#[test]
+fn cancelling_an_mp4_export_leaves_no_output() {
+    let Some(ffmpeg) = find_ffmpeg() else {
+        // Written to the real stderr, not the captured test output, so the
+        // skip is visible in a normal `cargo test` run.
+        let _ = writeln!(
+            std::io::stderr(),
+            "SKIPPED cancelling_an_mp4_export_leaves_no_output: no ffmpeg on PATH"
+        );
+        return;
+    };
+    let (project, base_dir) = image_fixture();
+    let dir = scratch("cancel-real-ffmpeg");
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 0, end: 6 }),
+        OutputFormat::Mp4,
+    );
+
+    let output = dir.join("tiny.mp4");
+    let mut calls = Vec::new();
+    let err = export_mp4(
+        &project,
+        &base_dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &output,
+        cancel_at(2, &mut calls),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    assert_eq!(calls, [(1, 6), (2, 6)]);
+    assert!(!output.exists());
+    assert_eq!(sorted_names(&dir), Vec::<String>::new());
+
+    // An existing output stays as it was.
+    let existing = dir.join("existing.mp4");
+    fs::write(&existing, "keep").unwrap();
+    let mut calls = Vec::new();
+    let err = export_mp4(
+        &project,
+        &base_dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &existing,
+        cancel_at(2, &mut calls),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    assert_eq!(calls, [(1, 6), (2, 6)]);
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "keep");
+    assert_eq!(sorted_names(&dir), ["existing.mp4"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn cancelling_an_mp4_export_stops_the_encoder() {
+    let (project, base_dir) = image_fixture();
+    let dir = scratch("cancel-stand-in-ffmpeg");
+    // Records its process id, then becomes a `cat` that reads every frame.
+    stand_in_ffmpeg(
+        &dir.join("bin"),
+        "#!/bin/sh\nfor last; do :; done\necho $$ > \"$(dirname \"$0\")/pid\"\nexec cat > \"$last\"\n",
+    );
+    let ffmpeg = find_ffmpeg_in([dir.join("bin")]).unwrap();
+    let plan = plan(
+        &project,
+        &range(ExportRange::Frames { start: 0, end: 5 }),
+        OutputFormat::Mp4,
+    );
+
+    let mut calls = Vec::new();
+    let err = export_mp4(
+        &project,
+        &base_dir,
+        &plan,
+        &mut cpu(160, 96),
+        &ffmpeg,
+        &dir.join("out.mp4"),
+        cancel_at(3, &mut calls),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::Cancelled);
+    assert_eq!(calls, [(1, 5), (2, 5), (3, 5)]);
+    assert_eq!(sorted_names(&dir), ["bin"]);
+
+    // Three frames do not fit in a pipe buffer, so the encoder had read some
+    // of them and recorded its id; once the export returns, it is gone.
+    let pid = fs::read_to_string(dir.join("bin/pid")).unwrap();
+    let alive = std::process::Command::new("kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!alive.success(), "the encoder {} still runs", pid.trim());
 }
