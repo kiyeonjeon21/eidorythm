@@ -323,7 +323,8 @@ impl Output for Evaluation {
 }
 
 /// Writes one evaluated node as one line, indented by its depth: kind, id,
-/// name if it has one, visibility, opacity, world transform and the kind-specific values.
+/// name if it has one, visibility, opacity, world transform and the
+/// kind-specific values.
 fn write_evaluated_node(out: &mut dyn Write, node: &EvaluatedNode) -> io::Result<()> {
     let kind = match &node.content {
         EvaluatedContent::Group => "group",

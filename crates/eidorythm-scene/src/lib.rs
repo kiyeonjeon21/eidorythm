@@ -10,7 +10,8 @@
 //! - [`validate`] checks the rules beyond structure (unique ids, valid node
 //!   names, resolvable references, no composition cycles, sorted keyframes,
 //!   value ranges, safe asset paths and the resource limits such as
-//!   [`MAX_NODES`]), reporting every problem at once; [`load_and_validate`] does both steps.
+//!   [`MAX_NODES`]), reporting every problem at once; [`load_and_validate`]
+//!   does both steps.
 //! - [`to_canonical_string`] writes the one canonical form of a project, so
 //!   loading and saving a canonical document reproduces it byte for byte.
 //! - [`json_schema`] is the JSON Schema of the format, generated from the
