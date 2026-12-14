@@ -45,6 +45,7 @@ Loading and validation accept any other value; only editing compares it.
 
 Every object at every level rejects members the format does not define, with `unknown_field`.
 Every member is required, including members whose value may be `null` and lists that may be empty, so a member that may be absent is written as `null` rather than left out.
+The one exception is a node's optional `name` (see [Node names](#node-names)): it is left out when the node has no name, and `null` is not accepted for it.
 A value of the wrong type or shape, or a missing member, is `invalid_structure`.
 Each value has exactly one accepted form, the one the schema describes: objects are never accepted as positional arrays, and `linear`, `step`, `close` and the asset kinds are accepted only as strings.
 Object members may appear in any order on input; the canonical form fixes their order.
@@ -112,6 +113,7 @@ Every node has the same common members, and its kind-specific data lives in `con
 | Member | JSON shape | Meaning |
 | --- | --- | --- |
 | `id` | string | The node id, unique among all nodes of the project. |
+| `name` | string, optional | A human-readable name for the node, separate from its id; left out when the node has no name, and never `null` (see [Node names](#node-names)). |
 | `transform` | Transform | The placement of the node relative to its parent. |
 | `opacity` | `Animatable<number>` | The opacity of the node and its children, from 0 (transparent) to 1 (opaque). |
 | `clip` | Clip or `null` | A clip shape in the node's local coordinates, or `null` for no clip. |
@@ -315,6 +317,20 @@ References are by id:
 
 A missing asset or an asset of the wrong kind is `dangling_asset_reference`, a `font_weight` other than `"regular"` next to a font asset is `value_out_of_range`, a missing composition is `dangling_composition_reference`, and a composition that ends up inside itself is `composition_cycle`.
 
+## Node names
+
+A node may have a human-readable `name`, such as `"Bar 1 fill"`, which the canonical form writes right after its `id`.
+The name is a label for people and tools; the id stays the node's only address, and edits, references and the diff match nodes by id only.
+
+- The member is optional: a node without a name has no `name` member, and a missing member loads as no name.
+- When present it must be a string; `null`, a number or any other type is `invalid_structure` at the node's `/name` pointer.
+- A name must not be empty and must not contain control characters (the Unicode category Cc, U+0000 to U+001F and U+007F to U+009F, which includes tabs and line breaks).
+- A name is at most `MAX_NAME_LENGTH` (256) Unicode scalar values long; non-ASCII text and spaces are allowed.
+- Names need not be unique, and a name may equal any id, including the node's own.
+
+A name that is empty, contains a control character or is too long is reported once as `invalid_name` at the name itself, such as `/compositions/0/nodes/0/name`, with the node's id as `node_id`, even if it breaks several of them.
+Names are not trimmed or normalized: they are kept and written back exactly as read.
+
 ## Asset paths
 
 Asset paths are checked lexically, as text.
@@ -338,7 +354,7 @@ For example `fonts/Inter-Regular.ttf` and `assets/../logo.png` are accepted, and
 6. Every value must be written in its documented form (`invalid_structure`): an object never as a positional array, and a value without data such as `"linear"`, `"step"`, `"close"` or `"image"` only as a string, never as a one-member object such as `{"linear": null}`.
 
 Loading checks structure only.
-`validate` then checks ids, references, the font weight of text with a font asset, composition cycles, keyframe order, number ranges, asset paths and the resource limits.
+`validate` then checks ids, node names, references, the font weight of text with a font asset, composition cycles, keyframe order, number ranges, asset paths and the resource limits.
 It never stops at the first problem: it reports every problem it finds, in document order, and never panics.
 
 ## Diagnostics
@@ -384,6 +400,7 @@ The codes below are exactly the variants of `ErrorCode` in `eidorythm-scene`, in
 | `limit_node_count` | validation | The project has more nodes than `MAX_NODES`. |
 | `limit_canvas_size` | validation and rendering | A composition's canvas, or a frame size requested from `frame`, `render` or `benchmark`, exceeds `MAX_CANVAS_DIMENSION` on a side or `MAX_CANVAS_PIXELS` in area, or has a side of 0. |
 | `limit_frame_count` | validation | A composition has more frames than `MAX_FRAMES`. |
+| `invalid_name` | validation | A node's `name` is empty, contains a control character or is longer than `MAX_NAME_LENGTH`. |
 | `unknown_composition` | evaluation | Evaluation was asked for a composition id that does not exist. |
 | `time_out_of_range` | evaluation | Evaluation was asked for a time below 0 or at or after the composition's duration. |
 | `time_overflow` | evaluation | An exact time computed during evaluation does not fit in 64-bit integers. |
@@ -432,6 +449,7 @@ The values are the constants in `crates/eidorythm-scene/src/limits.rs` and `crat
 | `MAX_CANVAS_DIMENSION` | 8192 | validation | `limit_canvas_size` | The largest canvas width or height, in pixels. |
 | `MAX_CANVAS_PIXELS` | 16777216 (4096 x 4096) | validation | `limit_canvas_size` | The largest canvas area, in pixels. |
 | `MAX_FRAMES` | 216000 | validation | `limit_frame_count` | The most frames in a composition: two hours at 30 frames per second. |
+| `MAX_NAME_LENGTH` | 256 | validation | `invalid_name` | The longest node name, in Unicode scalar values (not bytes). |
 
 `MAX_JSON_DEPTH` sits below the recursion limit of 128 in `serde_json`, so overly deep input is reported before any recursive parsing starts.
 A node at depth `k` is a JSON value at depth `3k + 2`, and the deepest value inside a node is 7 levels further down, so a document whose nodes nest exactly `MAX_NESTING_DEPTH` deep needs 105 of the 120 JSON levels.
@@ -457,6 +475,7 @@ The computation is described in `docs/TEMPORAL_MODEL.md`.
 `to_canonical_string` writes the one canonical form of a project:
 
 - Object members appear in the order of the tables above, which is the declaration order of the data model, and every member is written, including `null` values and empty lists.
+  The one exception is a node's `name`, which is written right after `id` when the node has a name and left out otherwise, so a document without names is saved exactly as before names existed.
 - The document is pretty-printed with a two-space indent, one member or element per line, `": "` between a key and its value, and empty arrays as `[]`.
 - The document ends with exactly one newline.
 - Strings are written as UTF-8 without escaping non-ASCII characters; only the escapes JSON requires (`"`, `\` and control characters below U+0020) are used.
@@ -471,5 +490,6 @@ Input that is valid but not canonical is accepted and normalized on save: for ex
 ## JSON Schema
 
 `json_schema` returns a JSON Schema (draft 2020-12) generated by `schemars` from the data model, so it always matches the structure the loader accepts.
-Every object in it lists its members, requires all of them and forbids others with `additionalProperties: false`, and time values are strings with a pattern.
-The schema checks structure only: the version value, unique ids, references, keyframe order, number ranges, asset paths and resource limits are checked by `load_str` and `validate`.
+Every object in it lists its members, requires all of them except a node's optional `name`, and forbids others with `additionalProperties: false`, and time values are strings with a pattern.
+The node `name` is a string property that is not in `required`, so the schema accepts a node with or without a name and rejects `"name": null`.
+The schema checks structure only: the version value, unique ids, the name rules, references, keyframe order, number ranges, asset paths and resource limits are checked by `load_str` and `validate`.

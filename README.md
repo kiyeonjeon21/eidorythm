@@ -115,12 +115,12 @@ To use the SDK from Rust, depend on the `eidorythm-sdk` crate by path; its `gpu`
 
 What is built today; each item is described in the linked document.
 
-- The `.eido` Media IR: assets, compositions and eight node kinds (group, rectangle, rounded rectangle, ellipse, path, single-line text, PNG image and placed composition), clipping, strict loading, validation with structured errors and resource limits, canonical saving and a JSON Schema ([docs/MEDIA_IR.md](docs/MEDIA_IR.md)).
+- The `.eido` Media IR: assets, compositions and eight node kinds (group, rectangle, rounded rectangle, ellipse, path, single-line text, PNG image and placed composition), optional human-readable node names separate from the stable ids, clipping, strict loading, validation with structured errors and resource limits, canonical saving and a JSON Schema ([docs/MEDIA_IR.md](docs/MEDIA_IR.md)).
 - Exact rational time: frame rates such as 30 and 30000/1001, keyframes with linear, step and cubic Bezier easing, time offsets, repetition, half-open visibility intervals and nested compositions ([docs/TEMPORAL_MODEL.md](docs/TEMPORAL_MODEL.md)).
 - Rendering to PNG on the CPU backend, always available, or on the GPU backend behind the `gpu` cargo feature, with automatic or explicit backend selection ([docs/RENDERING.md](docs/RENDERING.md)).
 - Export of single frames, PNG sequences and H.264 MP4 video, one frame in memory at a time; from the SDK, an export whose progress callback returns `ControlFlow::Break` stops, removes what it wrote and fails with `cancelled` ([docs/RENDERING.md](docs/RENDERING.md#png-sequences)).
-- Structured editing: eleven typed operations, atomic batches, revisions with conflict detection, in-memory undo and redo, and a structured diff ([docs/EDITING_MODEL.md](docs/EDITING_MODEL.md)).
-- The `eidorythm` command-line tool: `init`, `validate`, `inspect`, `tree`, `patch`, `diff`, `frame`, `render`, `benchmark`, `doctor` and `schema`, each with `--json` and stable error codes ([docs/REFERENCE.md](docs/REFERENCE.md#cli)).
+- Structured editing: twelve typed operations, including `set_name` to set or remove a node's name, atomic batches, revisions with conflict detection, in-memory undo and redo, and a structured diff ([docs/EDITING_MODEL.md](docs/EDITING_MODEL.md)).
+- The `eidorythm` command-line tool: `init`, `validate`, `inspect`, `tree`, `patch`, `diff`, `frame`, `render`, `benchmark`, `doctor` and `schema`, each with `--json` and stable error codes; `tree` and `inspect` show each node's name, if it has one, next to its id ([docs/REFERENCE.md](docs/REFERENCE.md#cli)).
 - The Rust SDK, `eidorythm-sdk`: a project builder, inspection and modification by id, edits, saving, rendering and export, with five runnable demos (A to E) ([docs/REFERENCE.md](docs/REFERENCE.md#editing-and-the-sdk)).
 - Phase-by-phase measurement with `eidorythm benchmark` and Criterion benchmarks with `cargo bench`, both on the CPU by default ([Performance](#performance)).
 - Golden-image tests for every rendering primitive and CPU-versus-GPU comparison tests within a documented tolerance ([docs/REFERENCE.md](docs/REFERENCE.md#golden-tests)).

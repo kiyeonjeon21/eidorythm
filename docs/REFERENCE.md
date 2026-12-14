@@ -87,8 +87,8 @@ Use a release build, `cargo run --release`, for full renders and for `benchmark`
 
 - `init <dir>`: creates `<dir>` if needed and writes a small starter project to `<dir>/project.eido` in canonical form; an existing file is never overwritten.
 - `validate <file>`: loads and checks a project and reports every problem found; with `--json` it prints `{"valid": .., "errors": [..]}`.
-- `inspect <file>`: lists the assets and, for each composition, its canvas size, frame rate, duration, frame count and every node with its id and kind.
-- `inspect <file> --time <t>`: evaluates a composition at time `<t>` in seconds and prints every node back to front with its visibility, accumulated opacity, world transform and resolved values; with `--json` the document is the evaluated scene with the keys `composition`, `time`, `width`, `height` and `nodes`.
+- `inspect <file>`: lists the assets and, for each composition, its canvas size, frame rate, duration, frame count and every node with its kind, id and name, if it has one.
+- `inspect <file> --time <t>`: evaluates a composition at time `<t>` in seconds and prints every node back to front with its name, if it has one, its visibility, accumulated opacity, world transform and resolved values; with `--json` the document is the evaluated scene with the keys `composition`, `time`, `width`, `height` and `nodes`.
   Each node carries its nesting `depth`, 1 for a top-level node, and the text output indents each node by it.
 - `--composition <id>`: chooses the composition `inspect --time` evaluates; it defaults to the first composition and requires `--time`.
 - `tree <file>`: prints each composition and its nodes as an indented hierarchy, or as nested JSON with `--json`.
@@ -99,6 +99,20 @@ Use a release build, `cargo run --release`, for full renders and for `benchmark`
 - `benchmark`: measures initialization, evaluation, rendering, encoding and an incremental edit of the built-in flagship workload, each on its own (see [benchmark](#benchmark)).
 - `doctor`: reports the GPU adapter, the backends, FFmpeg and the canvas limits (see [doctor](#doctor)).
 - `schema`: prints the JSON Schema of the `.eido` format, and `schema --edits` the JSON Schema of an edits file for `patch`.
+
+`inspect`, `inspect --time` and `tree` show a node's optional name (see `docs/MEDIA_IR.md`) right after its id.
+In text the name is written as a JSON string, so spaces and quotes in it stay unambiguous, and with `--json` the node object has a `name` key right after `id`.
+A node without a name is printed exactly as before names existed, with no name in the text and no `name` key.
+After `patch` with `{"operations": [{"op": "set_name", "node_id": "intro_title_1", "name": "Bar 1 fill"}]}` on a copy of the flagship, `tree copy.eido` prints these lines inside the `intro` group:
+
+```text
+    text intro_eyebrow
+    text intro_title_1 "Bar 1 fill"
+    text intro_title_2
+```
+
+`inspect copy.eido` lists the node as `  text intro_title_1 "Bar 1 fill"`, and `inspect copy.eido --time 1.5` starts its line with `    text intro_title_1 "Bar 1 fill": visible`.
+With `--json`, `tree` and `inspect` give the node as `{"id": "intro_title_1", "name": "Bar 1 fill", "kind": "text", ..}`, and `inspect --time` gives the evaluated node as `{"id": "intro_title_1", "name": "Bar 1 fill", "instance_path": [], ..}`.
 
 ### frame
 
@@ -382,7 +396,7 @@ At 89/30 s `intro` and every node in it have `opacity` 0, and at 209/30 s so do 
 ## Editing and the SDK
 
 Projects are changed through structured edits: typed operations that name nodes and assets by their stable id, grouped into a batch that applies atomically and raises the project `revision` by exactly one.
-The eleven operations are `create_node`, `delete_node`, `move_node`, `set_property`, `set_keyframe`, `insert_keyframe`, `remove_keyframe`, `reorder_layer`, `replace_asset`, `update_text` and `modify_time_range`.
+The twelve operations are `create_node`, `delete_node`, `move_node`, `set_property`, `set_keyframe`, `insert_keyframe`, `remove_keyframe`, `reorder_layer`, `replace_asset`, `update_text`, `modify_time_range` and `set_name`.
 An edits file is one JSON batch, `{"base_revision": <revision, optional>, "operations": [{"op": "<name>", ..}]}`, and a batch with a `base_revision` applies only to a project at that revision, otherwise it is rejected with `revision_conflict`.
 [EDITING_MODEL.md](EDITING_MODEL.md) describes every operation with a working example, the property names, keyframe addressing, validation, every error code, revisions, undo and redo, and the diff format, and [ADR 0004](adr/0004-structured-editing-model.md) records why editing works this way.
 
@@ -474,7 +488,7 @@ For example, a batch whose second operation is `update_text` on the rectangle `b
 Without `--json`, stdout stays empty and stderr has the line `error[wrong_node_kind] /operations/1 (node "background"): the node "background" at /compositions/0/nodes/0 is a rect node, not a text node`.
 A missing argument, as in `patch copy.eido`, is a bad argument and exits 2.
 
-`cargo run -p eidorythm-cli -- schema --edits` prints the JSON Schema of an edits file, which names all eleven operations, so a tool or an agent can write edits without reading the source.
+`cargo run -p eidorythm-cli -- schema --edits` prints the JSON Schema of an edits file, which names all twelve operations, so a tool or an agent can write edits without reading the source.
 
 ### Building projects in code
 
@@ -513,7 +527,9 @@ assert_eq!(backend.info().name, "vello_cpu");
 `build` validates the project and returns every problem as a diagnostic.
 From there:
 
+- `NodeBuilder::name` gives a node a human-readable name, separate from its id; `build` reports an invalid name with `invalid_name`.
 - `find_node`, `list_nodes` and `composition_ids` inspect a project, and `modify_node` changes one node by its id, keeping the change only if the project stays valid.
+  Each `NodeInfo` from `list_nodes` carries the node's `id`, its `name` as an `Option<&str>`, its `kind`, `composition`, `parent` and `depth`.
 - `apply_edits` applies an `EditBatch` of typed `EditOperation`s and `apply_patch_str` applies a batch from its JSON text; both are atomic, raise the revision by one and return the changes.
 - `EditHistory` keeps in-memory undo and redo, and `diff` compares two projects.
 - `project_to_string` writes the canonical `.eido` text, `save_project` writes it to a file and `load_project` reads and validates one.

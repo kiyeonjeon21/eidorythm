@@ -42,7 +42,7 @@ The sample edits file `examples/flagship-edit.json` is a batch of one `update_te
 
 ## Operations
 
-There are eleven operations.
+There are twelve operations.
 Every example below is one operation object, which wrapped in `{"operations": [..]}` applies to `examples/flagship.eido`, or a whole batch.
 The `replace_asset` examples apply to `fixtures/projects/valid/comprehensive.eido` instead, because the flagship has no assets.
 
@@ -59,6 +59,7 @@ The `replace_asset` examples apply to `fixtures/projects/valid/comprehensive.eid
 | `replace_asset` | Re-points an asset at another file, or points an `image` or `text` node at another asset. |
 | `update_text` | Sets the string a `text` node shows. |
 | `modify_time_range` | Changes when a node is shown: its time offset, visibility intervals or repetition. |
+| `set_name` | Sets or removes the human-readable name of a node. |
 
 ### create_node
 
@@ -274,6 +275,27 @@ Leaving `repeat` out keeps the repetition, while writing `"repeat": null` remove
 {"op": "modify_time_range", "node_id": "intro_dot", "time_offset": "1/2", "repeat": null}
 ```
 
+### set_name
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `node_id` | string | The id of the node. |
+| `name` | string or `null` | The new name, or `null` to remove the node's name. |
+
+`name` is required, so removing a name is always written as `"name": null`, never by leaving the member out.
+The name is only a label: the node keeps its id, every other member and its place, and later operations still address it by its id.
+A name must follow the rules of `docs/MEDIA_IR.md`: not empty, no control characters, at most 256 Unicode scalar values, but not necessarily unique.
+An invalid name, such as `""`, fails with `invalid_name`, and a node id that no node has with `unknown_node`, both at `/operations/<index>`.
+Removing the name of a node that has none, or setting the name it already has, applies and leaves the node as it was, while the batch still raises the revision.
+
+```json
+{"op": "set_name", "node_id": "intro_title_1", "name": "Bar 1 fill"}
+```
+
+```json
+{"op": "set_name", "node_id": "intro_title_1", "name": null}
+```
+
 ## Property names
 
 `set_property` and the keyframe operations address a property by its dotted name.
@@ -306,7 +328,7 @@ The `content.*` names exist only on the node kinds that have the field; on any o
 A color is `{"r", "g", "b", "a"}` with each channel from 0 to 1.
 For an animatable property, `set_property` takes the whole `{"static": ..}` or `{"keyframes": [..]}` value, while the keyframe operations take one bare value of the property's type.
 `content.stroke.color` and `content.stroke.width` exist only while the stroke is not `null`; `set_property` on `content.stroke` sets the whole stroke first.
-The text of a `text` node is changed with `update_text`, and the time members of a node with `modify_time_range`; they are not property names.
+The text of a `text` node is changed with `update_text`, the time members of a node with `modify_time_range` and its name with `set_name`; they are not property names.
 A name that is not in this table is rejected with `invalid_edit` when the batch is read.
 
 ## Keyframes
@@ -368,7 +390,7 @@ The editing codes are:
 | Code | When it occurs |
 | --- | --- |
 | `revision_conflict` | The batch has a `base_revision` that is not the project's `revision`; nothing is applied. |
-| `invalid_edit` | The edits document is not an edit batch: a missing or unknown member, an unknown operation name, an unknown property name or a value of the wrong JSON type. Also a batch with no operations, `set_keyframe` without `value` and `easing`, `modify_time_range` without any of its three members, and `replace_asset` without exactly one of `path` and `node_id`, or with `kind` and `node_id`. |
+| `invalid_edit` | The edits document is not an edit batch: a missing or unknown member, an unknown operation name, an unknown property name or a value of the wrong JSON type. Also a batch with no operations, `set_keyframe` without `value` and `easing`, `modify_time_range` without any of its three members, `set_name` without `name`, and `replace_asset` without exactly one of `path` and `node_id`, or with `kind` and `node_id`. |
 | `unknown_node` | An operation names a node id, or a parent id, that no node (or composition) has. |
 | `unknown_asset` | `replace_asset` names an asset id that does not exist. |
 | `unknown_property` | The node's kind has no such property, the stroke is `null` for `content.stroke.color` or `content.stroke.width`, or a keyframe operation names a property that is not animatable, such as `clip`. |
@@ -385,6 +407,7 @@ Other codes of the format also occur while editing:
 - `limit_input_size`: the edits document is larger than the input limit of a project file.
 - `io_error`: `patch` cannot read the edits file or write the project file.
 - `keyframes_duplicate_time`: `insert_keyframe` at a time the property already has a keyframe at.
+- `invalid_name`: `set_name`, or `create_node` with a named node, gives a name that is empty, contains a control character or is too long.
 - Every validation code of `docs/MEDIA_IR.md`, for an operation that leaves the project invalid, such as `duplicate_id`, `empty_keyframes`, `dangling_asset_reference`, `dangling_composition_reference` or `value_out_of_range`.
 
 The `patch` command prints a failure like this, here for a batch whose second operation is an `update_text` on the rectangle `background`:
@@ -453,7 +476,8 @@ The granularity is the one the operations address:
 - A node whose parent, a composition or a `group`, differs is `moved`.
 - A node with the same parent whose order relative to its matched siblings changed is `reordered`; the reordered nodes are the fewest that explain the new order, so moving one layer reports one node.
   Assets and compositions are reordered in the same way within their lists.
-- Each property that differs on a matched node is one `changed` entry: `transform.anchor`, `transform.position`, `transform.scale`, `transform.rotation`, `opacity`, `clip`, `time_offset`, `repeat`, `visibility` and the `content` members of the node's kind, such as `content/text`.
+- Each property that differs on a matched node is one `changed` entry: `name`, `transform.anchor`, `transform.position`, `transform.scale`, `transform.rotation`, `opacity`, `clip`, `time_offset`, `repeat`, `visibility` and the `content` members of the node's kind, such as `content/text`.
+  A `name` that differs is one `changed` entry at the node's `/name`, such as `/compositions/0/nodes/1/content/children/7/name`; a side on which the node has no name gives `null`, so setting a name on an unnamed node has `before` `null` and removing one has `after` `null`.
   A stroke present on both sides is compared as its color and width.
   A node whose kind changed has one `changed` entry for its whole `content`.
 - The `width`, `height`, `frame_rate` and `duration` of a composition and the `kind` and `path` of an asset are compared the same way.
@@ -485,13 +509,27 @@ For example, after the sample edit of the flagship the diff is the revision bump
 }
 ```
 
+After the first `set_name` example on the flagship, the node's entry has `before` `null`, because the node had no name:
+
+```json
+{
+  "kind": "changed",
+  "path": "/compositions/0/nodes/1/content/children/7/name",
+  "id": "intro_title_1",
+  "before": null,
+  "after": "Bar 1 fill"
+}
+```
+
+Applying the second example then gives the same entry with `before` `"Bar 1 fill"` and `after` `null`.
+
 ## JSON Schema
 
 `edit_json_schema()` returns the JSON Schema (draft 2020-12) of an edits document, and `edit_json_schema_string()` the same pretty-printed.
 It is generated from the edit types, so it cannot drift from what the parser accepts:
 
 - every object lists its members and forbids others with `additionalProperties: false`;
-- each operation is one alternative selected by its `op` member, and the eleven names appear there;
+- each operation is one alternative selected by its `op` member, and the twelve names appear there;
 - a node given to `create_node` is described by the project format's own definitions;
 - optional members are not required;
 - the `value` of `set_property` and the keyframe operations is any JSON value, since its type depends on the property and is checked when the batch is applied.
