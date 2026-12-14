@@ -288,7 +288,7 @@ The first is a public sampler that returns the own value of one property of one 
 - Pro: it is additive, so `EvaluatedNode`, its JSON and the output of `eidorythm inspect --time --json` stay as they are.
 - Pro: it is addressed by the same `PropertyName` as the catalogue and the keyframe operations, and returns the value in the JSON form `InsertKeyframe` takes, so a value read can be written back as a keyframe.
 - Pro: it covers every animatable property, not only opacity.
-- Pro: its work is proportional to the path from the composition to the node, not to the whole scene.
+- Pro: it searches only the compositions on the instance path and resolves one value, rather than every value of the evaluated scene.
 - Con: it adds a function, a value type and an error type, with failure paths that `evaluate` does not have (unknown node, wrong instance path, unknown property).
 - Con: it is a second walk beside `Walk::node` that must compute the same local time, kept in step by shared helpers and a test.
 - Con: a caller that already evaluated the scene walks the time chain again for each value it reads.
@@ -469,7 +469,7 @@ If the reviewer chooses the field instead of, or as well as, the sampler, it is 
     pub own_opacity: f64,
 ```
 
-It carries no serde attribute: like every other member it is always written, in declaration order, as `"own_opacity"` after `"opacity"`.
+It carries no serde attribute, so it is always written, as `"own_opacity"` directly after `"opacity"`.
 It is owned by `eidorythm-eval` and reaches the SDK through the existing `EvaluatedScene` re-export, so no `pub use` line changes.
 
 #### Definition of own value
